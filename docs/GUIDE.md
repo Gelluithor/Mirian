@@ -36,7 +36,8 @@ key (see the README).
 2. **Start the machine** connected to your network with a cable (or with the Wi-Fi from
    Imager). The first start takes a minute or two: the system grows to the whole disk and
    creates its own keys and certificate.
-3. **Open `https://mirian.local:8443`.** If `mirian.local` does not resolve, look up
+3. **Open `https://mirian.local:8443`** (or `https://<name>.local:8443` if you gave the
+   Raspberry Pi another host name in Imager). If the name does not resolve, look up
    the address in your router, or read it on the machine's screen. The browser warns
    about the self-signed certificate once.
 4. **Enter the setup code.** The screen shows it below the address. On a Raspberry Pi
