@@ -144,6 +144,41 @@ impl Connection {
             .unwrap_or_else(|| default_cookie_path(&self.bitcoin_datadir, self.network))
     }
 
+    /// A shell command that lets the panel read the RPC cookie: joins the panel's
+    /// account to the group of the data directory, lets that group into the
+    /// folders and read `bitcoin.conf`, and has Bitcoin Core write the cookie for
+    /// the group. `None` when the folder's group cannot be found.
+    pub fn cookie_access_fix(&self, panel_user: &str, groups: &str) -> Option<String> {
+        use std::os::unix::fs::MetadataExt;
+        let gid = std::fs::metadata(&self.bitcoin_datadir).ok()?.gid();
+        let group = groups.lines().find_map(|line| {
+            let fields: Vec<&str> = line.split(':').collect();
+            (fields.len() >= 3 && fields[2].parse() == Ok(gid)).then(|| fields[0].to_owned())
+        })?;
+        if gid == 0
+            || !group
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+        {
+            return None;
+        }
+        let quote = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', r"'\''"));
+        let mut dirs = vec![self.bitcoin_datadir.clone()];
+        if let Some(parent) = self.cookie_path().parent()
+            && !dirs.iter().any(|d| d == parent)
+        {
+            dirs.push(parent.to_owned());
+        }
+        let dirs: Vec<String> = dirs.iter().map(|d| quote(d)).collect();
+        let conf = quote(&self.bitcoin_conf_path());
+        Some(format!(
+            "sudo usermod -aG {group} {panel_user} && sudo chmod g+rx {dirs} && sudo chmod g+r {conf} \
+             && {{ sudo grep -q '^rpccookieperms=' {conf} || sudo sed -i '1i rpccookieperms=group' {conf}; }} \
+             && sudo systemctl restart {panel_user}",
+            dirs = dirs.join(" ")
+        ))
+    }
+
     /// Path of `bitcoin.conf`.
     pub fn bitcoin_conf_path(&self) -> PathBuf {
         self.bitcoin_conf
@@ -269,6 +304,37 @@ mod tests {
             bitcoin_conf: None,
             electrs_conf: None,
         }
+    }
+
+    #[test]
+    fn cookie_access_fix_names_the_real_group_and_paths() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let datadir = dir.path().join("btc node");
+        std::fs::create_dir_all(&datadir).unwrap();
+        let gid = std::fs::metadata(&datadir).unwrap().gid();
+        let conn = Connection {
+            network: Network::Main,
+            bitcoin_datadir: datadir.clone(),
+            ..sample()
+        };
+        let groups = format!("nodes:x:{gid}:alice\n");
+        let fix = conn.cookie_access_fix("mirian", &groups).unwrap();
+        assert!(
+            fix.starts_with("sudo usermod -aG nodes mirian && "),
+            "{fix}"
+        );
+        assert!(
+            fix.contains(&format!("chmod g+rx '{}'", datadir.display())),
+            "{fix}"
+        );
+        assert!(
+            fix.contains(&format!("'{}/bitcoin.conf'", datadir.display())),
+            "{fix}"
+        );
+        assert!(fix.ends_with("sudo systemctl restart mirian"), "{fix}");
+        // An unknown group (or root's) gives no command.
+        assert_eq!(conn.cookie_access_fix("mirian", ""), None);
     }
 
     #[test]

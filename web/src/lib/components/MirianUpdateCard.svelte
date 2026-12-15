@@ -68,7 +68,7 @@
 		const target = awaiting;
 		if (!target) return;
 		const started = Date.now();
-		const timer = setInterval(async () => {
+		const poll = async () => {
 			if (Date.now() - started > 3 * 60_000) slow = true;
 			try {
 				const health = await api.health();
@@ -79,7 +79,8 @@
 			} catch {
 				// Still restarting.
 			}
-		}, 2000);
+		};
+		const timer = setInterval(() => void poll(), 2000);
 		return () => clearInterval(timer);
 	});
 
@@ -174,6 +175,8 @@
 
 			{#if info.update_available && info.latest}
 				<div class="actions">
+					<!-- External release notes, not a route of the panel. -->
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
 					<a
 						class="link callout"
 						href={`${RELEASES}/tag/v${info.latest}`}
@@ -182,6 +185,7 @@
 					>
 						{t('mirianUpdate.whatsNew')}
 					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
 					{#if info.install}
 						<Button loading={starting} onclick={update}>
 							{tf('updates.button', { version: info.latest })}

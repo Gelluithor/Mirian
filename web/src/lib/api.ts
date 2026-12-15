@@ -206,6 +206,8 @@ export interface BitcoinSnapshot {
 	peers: PeerSummary | null;
 	mempool: MempoolSummary | null;
 	config_warnings: ConfigWarning[];
+	/** With `cookie_unreadable`: a command that gives the panel access. */
+	access_fix?: string;
 }
 
 export interface ElectrsMetrics {

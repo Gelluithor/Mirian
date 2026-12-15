@@ -68,9 +68,12 @@ pub struct BitcoinSnapshot {
     pub warnings: Vec<String>,
     pub peers: Option<PeerSummary>,
     pub mempool: Option<MempoolSummary>,
-    /// Configuration problems: `rest_disabled`, `pruned_with_electrs`, `rpcpassword_set`,
-    /// `rpc_not_loopback`.
+    /// Configuration problems: `conf_unreadable`, `rest_disabled`, `pruned_with_electrs`,
+    /// `rpcpassword_set`, `rpc_not_loopback`.
     pub config_warnings: Vec<&'static str>,
+    /// With `cookie_unreadable`: a command that gives the panel access.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access_fix: Option<String>,
 }
 
 /// Peer counts.
@@ -280,10 +283,18 @@ async fn collect_bitcoin(target: &Target, state: &mut State) -> BitcoinSnapshot 
         Ok(info) => info,
         Err(err) => {
             state.sync = SyncTracker::default();
+            let state = err.code();
+            let access_fix = (state == "cookie_unreadable")
+                .then(|| {
+                    let groups = std::fs::read_to_string("/etc/group").unwrap_or_default();
+                    target.connection.cookie_access_fix(&panel_user(), &groups)
+                })
+                .flatten();
             return BitcoinSnapshot {
-                state: err.code(),
+                state,
                 message: Some(err.to_string()),
                 config_warnings: config_warnings(target, None),
+                access_fix,
                 ..BitcoinSnapshot::default()
             };
         }
@@ -349,6 +360,7 @@ async fn collect_bitcoin(target: &Target, state: &mut State) -> BitcoinSnapshot 
             fee_slow: fees[2],
         }),
         config_warnings: config_warnings(target, Some(info.pruned)),
+        access_fix: None,
     }
 }
 
@@ -393,6 +405,18 @@ fn summarize_peers(list: &[rpc::PeerInfo]) -> PeerSummary {
         *summary.by_network.entry(net.to_owned()).or_default() += 1;
     }
     summary
+}
+
+/// The account the panel runs as (systemd sets `USER` for `User=`).
+fn panel_user() -> String {
+    std::env::var("USER")
+        .ok()
+        .filter(|u| {
+            !u.is_empty()
+                && u.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+        })
+        .unwrap_or_else(|| "mirian".to_owned())
 }
 
 fn config_warnings(target: &Target, pruned: Option<bool>) -> Vec<&'static str> {

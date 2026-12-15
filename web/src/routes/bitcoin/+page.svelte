@@ -6,6 +6,7 @@
 	import Users from '@lucide/svelte/icons/users';
 	import { api, errorMessage, type Ban, type Peer } from '#lib/api.js';
 	import Button from '#lib/components/Button.svelte';
+	import CommandBlock from '#lib/components/CommandBlock.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import ReauthSheet from '#lib/components/ReauthSheet.svelte';
 	import ServiceCard from '#lib/components/ServiceCard.svelte';
@@ -122,6 +123,9 @@
 			<div class="problem">
 				<h2 class="headline">{tDynamic(`state.bitcoin.${b.state}`, b.state)}</h2>
 				<p class="callout secondary">{tDynamic(`state.bitcoin.${b.state}.hint`, '')}</p>
+				{#if b.access_fix}
+					<CommandBlock command={b.access_fix} label={t('state.bitcoin.cookie_unreadable.fix')} />
+				{/if}
 				{#if b.message}<p class="footnote secondary mono">{b.message}</p>{/if}
 			</div>
 		</Card>

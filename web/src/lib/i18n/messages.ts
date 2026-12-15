@@ -196,6 +196,8 @@ export const en = {
 	'state.bitcoin.cookie_unreadable': 'The panel cannot read the cookie file',
 	'state.bitcoin.cookie_unreadable.hint':
 		'Add the mirian user to the group of the node and set rpccookieperms=group in bitcoin.conf, then restart bitcoind.',
+	'state.bitcoin.cookie_unreadable.fix':
+		'On the server, this does it for this node (needs Bitcoin Core 28 or newer); then restart Bitcoin Core:',
 	'state.bitcoin.wrong_network': 'Bitcoin Core runs on a different network',
 	'state.bitcoin.wrong_network.hint':
 		'Choose the network the node actually runs in the connection settings.',
@@ -1076,6 +1078,8 @@ export const cs: Messages = {
 	'state.bitcoin.cookie_unreadable': 'Panel nemůže číst cookie soubor',
 	'state.bitcoin.cookie_unreadable.hint':
 		'Přidej uživatele mirian do skupiny nodu, v bitcoin.conf nastav rpccookieperms=group a restartuj bitcoind.',
+	'state.bitcoin.cookie_unreadable.fix':
+		'Na serveru to pro tenhle uzel udělá tento příkaz (potřebuje Bitcoin Core 28 nebo novější); pak restartuj Bitcoin Core:',
 	'state.bitcoin.wrong_network': 'Bitcoin Core běží na jiné síti',
 	'state.bitcoin.wrong_network.hint':
 		'V nastavení připojení vyber síť, na které node opravdu běží.',

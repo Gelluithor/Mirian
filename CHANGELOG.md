@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the page reloads in the new version. Archive installations are updated in
   place, `.deb` and `.rpm` installations through apt or dnf.
 - Releases include `SHA256SUMS.asc`, signed with Mirian's release key.
+- When the panel cannot read the cookie, it shows the one command that gives it
+  access, with the real group and paths of the node.
 
 ### Fixed
 

@@ -53,7 +53,8 @@ describe('heroState', () => {
 		expect(heroState(snapshot(bitcoin({ state: 'unreachable', message: 'x' })))).toEqual({
 			kind: 'problem',
 			state: 'unreachable',
-			message: 'x'
+			message: 'x',
+			fix: null
 		});
 		expect(heroState(snapshot(bitcoin({})))).toMatchObject({ kind: 'synced', blocks: 100 });
 	});

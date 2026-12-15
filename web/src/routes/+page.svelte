@@ -15,6 +15,7 @@
 	import { api, type History, type HistoryRange, type SeriesName } from '#lib/api.js';
 	import Card from '#lib/components/Card.svelte';
 	import Chart from '#lib/components/Chart.svelte';
+	import CommandBlock from '#lib/components/CommandBlock.svelte';
 	import MetricCard from '#lib/components/MetricCard.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
@@ -251,6 +252,9 @@
 			{:else if hero.kind === 'problem'}
 				<h2 class="title2">{tDynamic(`state.bitcoin.${hero.state}`, hero.state)}</h2>
 				<p class="callout secondary">{tDynamic(`state.bitcoin.${hero.state}.hint`, '')}</p>
+				{#if hero.fix}
+					<CommandBlock command={hero.fix} label={t('state.bitcoin.cookie_unreadable.fix')} />
+				{/if}
 				{#if hero.message}
 					<details>
 						<summary class="footnote">{t('common.details')}</summary>
