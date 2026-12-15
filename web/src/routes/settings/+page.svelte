@@ -222,9 +222,12 @@
 		{/if}
 	</ListSection>
 
-	<div class="card-slot"><MirianUpdateCard /></div>
+	<section class="card-slot" aria-labelledby="about-title">
+		<h2 id="about-title" class="footnote section-title">{t('settings.about')}</h2>
+		<MirianUpdateCard />
+	</section>
 
-	<ListSection header={t('settings.about')}>
+	<ListSection>
 		<ListRow label={t('settings.server')} icon={Server}>
 			{#snippet trailing()}
 				{#if health}
@@ -268,7 +271,17 @@
 	}
 
 	.card-slot {
-		margin-bottom: var(--space-4);
+		margin-bottom: var(--space-2);
+	}
+
+	/* Same look as the headers of the list sections. */
+	.section-title {
+		text-transform: uppercase;
+		letter-spacing: 0.02em;
+		color: var(--color-label-secondary);
+		font-weight: 400;
+		margin: 0;
+		padding: 0 var(--space-2) var(--space-1);
 	}
 
 	.status-ok {
