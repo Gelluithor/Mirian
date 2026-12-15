@@ -154,6 +154,12 @@ What the panel needs from the node:
 - electrs 0.12 needs `rest=1` and an unpruned node; the panel warns if either is missing.
   The electrs monitoring port (Prometheus) is optional and adds request counts.
 
+The Bitcoin Core and electrs pages edit the configuration files. With mirian-helper
+installed, the panel saves the files listed in `/etc/mirian/helper.toml` and the files of
+a running `bitcoind` or `electrs` (from `-conf`, `-datadir` or `--conf`). The helper
+writes such a file as the account that owns it, and only if that account also runs the
+process, so the editor cannot be used to change anyone else's files.
+
 
 ## Operate the node (Linux with systemd)
 

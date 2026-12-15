@@ -354,36 +354,117 @@ pub enum Writer {
 pub struct Located {
     pub path: Option<PathBuf>,
     pub writer: Writer,
+    /// The path to name in helper requests (`None`: the helper's own file).
+    pub helper_path: Option<PathBuf>,
 }
 
-/// Finds the file and how it can be saved. The helper's configuration wins, because it is
-/// what the helper will actually write.
+/// Finds the file the node uses and how it can be saved.
+///
+/// The path comes from the connection settings. The helper saves it when the
+/// file is in its configuration or belongs to a running `bitcoind`/`electrs`;
+/// otherwise the panel saves it itself if it may, or shows it read-only.
 pub async fn locate(tools: &Tools, connection: &Connection, file: ConfigFile) -> Located {
-    if let Ok(Response::Paths {
-        bitcoin_conf,
-        electrs_conf,
-    }) = mirian_helper::call(&tools.helper_socket, &Request::Paths).await
-    {
-        let path = match file {
-            ConfigFile::Bitcoin => bitcoin_conf,
-            ConfigFile::Electrs => electrs_conf,
-        };
-        if path.is_some() {
-            return Located {
-                path,
-                writer: Writer::Helper,
-            };
-        }
-    }
-    let path = match file {
+    let wanted = match file {
         ConfigFile::Bitcoin => Some(connection.bitcoin_conf_path()),
         ConfigFile::Electrs => connection.electrs_conf.clone(),
     };
-    let writer = match &path {
+    if let Ok(Response::Paths {
+        bitcoin_conf,
+        electrs_conf,
+        running,
+    }) = mirian_helper::call(&tools.helper_socket, &Request::Paths).await
+    {
+        let configured = match file {
+            ConfigFile::Bitcoin => bitcoin_conf,
+            ConfigFile::Electrs => electrs_conf,
+        };
+        let running: Vec<PathBuf> = running
+            .into_iter()
+            .filter(|f| f.file == file)
+            .map(|f| f.path)
+            .collect();
+        if let Some(choice) = choose(wanted.as_deref(), configured.as_deref(), &running) {
+            return choice;
+        }
+    }
+    let writer = match &wanted {
         Some(p) if writable(p) => Writer::Direct,
         _ => Writer::None,
     };
-    Located { path, writer }
+    Located {
+        path: wanted,
+        writer,
+        helper_path: None,
+    }
+}
+
+/// Picks the helper's way of saving, if it has one for this file.
+fn choose(
+    wanted: Option<&Path>,
+    configured: Option<&Path>,
+    running: &[PathBuf],
+) -> Option<Located> {
+    let helper = |path: &Path, explicit: bool| Located {
+        path: Some(path.to_owned()),
+        writer: Writer::Helper,
+        helper_path: explicit.then(|| path.to_owned()),
+    };
+    match wanted {
+        Some(wanted) if configured == Some(wanted) => Some(helper(wanted, false)),
+        Some(wanted) if running.iter().any(|p| p == wanted) => Some(helper(wanted, true)),
+        // The settings name a file the helper cannot vouch for (the node is
+        // stopped, or uses another file): the panel decides on its own.
+        Some(_) => None,
+        // No electrs configuration in the settings: the running electrs' file,
+        // else the helper's.
+        None => match running {
+            [only] => Some(helper(only, true)),
+            _ => configured.map(|c| helper(c, false)),
+        },
+    }
+}
+
+/// Reads the located file: `Ok(None)` when it does not exist. Asks the helper
+/// when the panel may not read the file itself.
+///
+/// # Errors
+/// Fails when neither the panel nor the helper can read the file.
+pub async fn read(
+    tools: &Tools,
+    located: &Located,
+    file: ConfigFile,
+) -> std::io::Result<Option<String>> {
+    let Some(path) = &located.path else {
+        return Ok(None);
+    };
+    match tokio::fs::read_to_string(path).await {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::PermissionDenied
+                && located.writer == Writer::Helper =>
+        {
+            let request = Request::ReadConfig {
+                file,
+                path: located.helper_path.clone(),
+            };
+            match mirian_helper::call(&tools.helper_socket, &request).await {
+                Ok(Response::Config { content, .. }) => Ok(content),
+                _ => Err(e),
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Reads `bitcoin.conf` of the connection for the panel's own use (warnings,
+/// log paths): `None` when it cannot be read, an empty one when it does not exist.
+pub async fn load_bitcoin_conf(tools: &Tools, connection: &Connection) -> Option<BitcoinConf> {
+    let located = locate(tools, connection, ConfigFile::Bitcoin).await;
+    read(tools, &located, ConfigFile::Bitcoin)
+        .await
+        .ok()
+        .map(|text| BitcoinConf::parse(&text.unwrap_or_default()))
 }
 
 /// The panel can open the file for writing (without changing it).
@@ -414,7 +495,11 @@ pub async fn save(
 ) -> Result<(), SaveError> {
     match (located.writer, &located.path) {
         (Writer::Helper, _) => {
-            let request = Request::WriteConfig { file, content };
+            let request = Request::WriteConfig {
+                file,
+                content,
+                path: located.helper_path.clone(),
+            };
             match mirian_helper::call(&tools.helper_socket, &request).await {
                 Ok(Response::Written { .. }) => Ok(()),
                 Ok(Response::Error { message, .. }) => Err(SaveError::Refused(message)),
@@ -445,6 +530,35 @@ mod tests {
 
     fn codes(problems: &[Problem]) -> Vec<(&'static str, Option<usize>)> {
         problems.iter().map(|p| (p.code, p.line)).collect()
+    }
+
+    #[test]
+    fn edits_the_file_the_node_uses() {
+        let p = PathBuf::from;
+        let configured = p("/etc/bitcoin/bitcoin.conf");
+        let real = p("/mnt/btc-node/bitcoin.conf");
+        let located = |wanted: Option<&str>, running: &[PathBuf]| {
+            choose(wanted.map(Path::new), Some(&configured), running)
+                .map(|l| (l.path.unwrap(), l.helper_path))
+        };
+        // Installed by Mirian: the helper's own file.
+        assert_eq!(
+            located(Some("/etc/bitcoin/bitcoin.conf"), &[]),
+            Some((configured.clone(), None))
+        );
+        // A node of its own: the file of the running bitcoind, named explicitly.
+        assert_eq!(
+            located(Some("/mnt/btc-node/bitcoin.conf"), &[real.clone()]),
+            Some((real.clone(), Some(real.clone())))
+        );
+        // Stopped, or another file: the helper cannot vouch for it.
+        assert_eq!(located(Some("/mnt/btc-node/bitcoin.conf"), &[]), None);
+        // electrs without a file in the settings: the running one, else the helper's.
+        assert_eq!(
+            located(None, &[real.clone()]),
+            Some((real.clone(), Some(real)))
+        );
+        assert_eq!(located(None, &[]), Some((configured, None)));
     }
 
     #[test]

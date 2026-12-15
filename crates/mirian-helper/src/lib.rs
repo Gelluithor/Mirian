@@ -13,6 +13,7 @@
 
 pub mod archive;
 pub mod config;
+pub mod discover;
 pub mod files;
 pub mod install;
 pub mod protocol;

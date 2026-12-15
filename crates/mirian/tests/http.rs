@@ -30,7 +30,11 @@ impl TestApp {
 
     async fn with_setup(setup: SetupState) -> Self {
         let pool = db::open_in_memory().await.unwrap();
-        let monitor = Monitor::spawn(pool.clone(), std::env::temp_dir());
+        let monitor = Monitor::spawn(
+            pool.clone(),
+            std::env::temp_dir(),
+            mirian::control::Tools::default(),
+        );
         let state = AppState::new(
             pool,
             setup,

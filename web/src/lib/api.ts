@@ -162,7 +162,11 @@ export type ServiceState =
 	| 'error';
 
 export type ConfigWarning =
-	'rest_disabled' | 'pruned_with_electrs' | 'rpcpassword_set' | 'rpc_not_loopback';
+	| 'conf_unreadable'
+	| 'rest_disabled'
+	| 'pruned_with_electrs'
+	| 'rpcpassword_set'
+	| 'rpc_not_loopback';
 
 export interface PeerSummary {
 	total: number;

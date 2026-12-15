@@ -18,7 +18,7 @@ pub const DEFAULT_SOCKET: &str = "/run/mirian-helper/helper.sock";
 pub const MAX_REQUEST_BYTES: usize = 256 * 1024;
 
 /// Largest response line the client reads.
-const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 
 /// Configuration files the helper may replace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,8 +114,22 @@ pub enum Request {
     Ping,
     /// Asks which configuration files the helper manages.
     Paths,
-    /// Replaces a configuration file with new content.
-    WriteConfig { file: ConfigFile, content: String },
+    /// Replaces a configuration file with new content: the one in the helper's
+    /// configuration, or `path` when it is the file of a running process (see
+    /// [`crate::discover`]).
+    WriteConfig {
+        file: ConfigFile,
+        content: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<PathBuf>,
+    },
+    /// Reads a configuration file the panel may not read itself (same rules as
+    /// `WriteConfig`).
+    ReadConfig {
+        file: ConfigFile,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<PathBuf>,
+    },
     /// Verifies a Bitcoin Core release the panel downloaded and installs its
     /// `bitcoind` and `bitcoin-cli`.
     InstallBitcoin { version: String, min_signatures: u8 },
@@ -154,6 +168,14 @@ pub enum Response {
     Paths {
         bitcoin_conf: Option<PathBuf>,
         electrs_conf: Option<PathBuf>,
+        /// Configuration files of the running Bitcoin Core and electrs.
+        #[serde(default)]
+        running: Vec<crate::discover::Found>,
+    },
+    Config {
+        path: PathBuf,
+        /// `None` when the file does not exist.
+        content: Option<String>,
     },
     Written {
         path: PathBuf,
@@ -290,6 +312,7 @@ mod tests {
         let request = Request::WriteConfig {
             file: ConfigFile::Bitcoin,
             content: "server=1\n".into(),
+            path: None,
         };
         let json = serde_json::to_string(&request).unwrap();
         assert_eq!(

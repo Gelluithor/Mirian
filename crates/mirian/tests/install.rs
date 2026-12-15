@@ -101,6 +101,8 @@ impl Setup {
                 },
             },
             remote: mirian_helper::config::RemoteConfig::default(),
+            proc_dir: root.join("proc"),
+            passwd: root.join("passwd"),
         };
         let uid = std::fs::metadata(&root).unwrap().uid();
         let listener = bind(&socket, None).unwrap();
@@ -116,7 +118,6 @@ impl Setup {
         .await
         .unwrap();
         let token = session::create(&pool, user_id, None, None).await.unwrap();
-        let monitor = Monitor::spawn(pool.clone(), root.clone());
         let tools = mirian::control::Tools {
             helper_socket: socket,
             systemctl: root.join("systemctl"),
@@ -129,6 +130,7 @@ impl Setup {
             crates: Some(dist),
         };
         let installer = mirian::install::Installer::new(sources, root.join("panel/downloads"));
+        let monitor = Monitor::spawn(pool.clone(), root.clone(), tools.clone());
         let state = AppState::new(pool, SetupState::done(), None, monitor, tools, installer);
         Self {
             _dir: dir,

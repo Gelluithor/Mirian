@@ -1,15 +1,17 @@
 //! The socket server: checks who is calling, then runs one allow-listed request.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
+use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc};
 
-use crate::config::HelperConfig;
-use crate::files::{check_content, write_atomically};
+use crate::config::{Accounts, HelperConfig};
+use crate::discover;
+use crate::files::{MAX_CONFIG_BYTES, check_content, read_limited, write_atomically};
 use crate::install::{self, InstallError, Reporter};
 use crate::protocol::{ConfigFile, MAX_REQUEST_BYTES, Request, Response, Software, read_line};
 use crate::remote;
@@ -101,11 +103,29 @@ impl Server {
             Request::Ping => Response::Pong {
                 version: env!("CARGO_PKG_VERSION").to_owned(),
             },
-            Request::Paths => Response::Paths {
-                bitcoin_conf: self.config.bitcoin_conf.clone(),
-                electrs_conf: self.config.electrs_conf.clone(),
-            },
-            Request::WriteConfig { file, content } => self.write_config(file, &content, uid).await,
+            Request::Paths => {
+                let config = self.config.clone();
+                let running = tokio::task::spawn_blocking(move || {
+                    let passwd = std::fs::read_to_string(&config.passwd).unwrap_or_default();
+                    ConfigFile::ALL
+                        .into_iter()
+                        .flat_map(|file| discover::running(file, &config.proc_dir, &passwd))
+                        .collect()
+                })
+                .await
+                .unwrap_or_default();
+                Response::Paths {
+                    bitcoin_conf: self.config.bitcoin_conf.clone(),
+                    electrs_conf: self.config.electrs_conf.clone(),
+                    running,
+                }
+            }
+            Request::WriteConfig {
+                file,
+                content,
+                path,
+            } => self.write_config(file, &content, path, uid).await,
+            Request::ReadConfig { file, path } => self.read_config(file, path).await,
             Request::Versions => Response::Versions {
                 bitcoin: install::installed_versions(&self.config.install, Software::Bitcoin),
                 electrs: install::installed_versions(&self.config.install, Software::Electrs),
@@ -201,33 +221,212 @@ impl Server {
         }
     }
 
-    async fn write_config(&self, file: ConfigFile, content: &str, uid: u32) -> Response {
-        let Some(path) = self.config.path_for(file) else {
-            return Response::error(
-                "not_configured",
-                "the helper is not configured to manage this file",
-            );
+    /// The file a configuration request names, and the account to use for it
+    /// (`None`: the helper itself, for the files of its own configuration).
+    async fn config_target(
+        &self,
+        file: ConfigFile,
+        requested: Option<PathBuf>,
+    ) -> Result<(PathBuf, Option<u32>), Response> {
+        let configured = self.config.path_for(file).map(Path::to_owned);
+        let Some(path) = requested else {
+            return configured.map(|p| (p, None)).ok_or_else(|| {
+                Response::error(
+                    "not_configured",
+                    "the helper is not configured to manage this file",
+                )
+            });
+        };
+        if configured.as_ref() == Some(&path) {
+            return Ok((path, None));
+        }
+        let config = self.config.clone();
+        let found = tokio::task::spawn_blocking(move || {
+            let passwd = std::fs::read_to_string(&config.passwd).unwrap_or_default();
+            discover::running(file, &config.proc_dir, &passwd)
+                .into_iter()
+                .find(|f| f.path == path)
+        })
+        .await
+        .ok()
+        .flatten();
+        found.map(|f| (f.path, Some(f.uid))).ok_or_else(|| {
+            Response::error(
+                "not_allowed",
+                "the helper edits only the files in its configuration and those of a \
+                 running bitcoind or electrs",
+            )
+        })
+    }
+
+    async fn write_config(
+        &self,
+        file: ConfigFile,
+        content: &str,
+        requested: Option<PathBuf>,
+        uid: u32,
+    ) -> Response {
+        let (path, account) = match self.config_target(file, requested).await {
+            Ok(target) => target,
+            Err(response) => return response,
         };
         if let Err(e) = check_content(file, content) {
             return Response::error("invalid_content", e.to_string());
         }
         let _guard = self.write_lock.lock().await;
-        let target = path.to_owned();
-        let bytes = content.as_bytes().to_vec();
-        let written = tokio::task::spawn_blocking(move || write_atomically(&target, &bytes)).await;
+        let written = match self.as_account(account) {
+            Ok(Some(command)) => {
+                run_file_command(command, "write-config", &path, Some(content.as_bytes()))
+                    .await
+                    .map(|_| ())
+            }
+            Ok(None) => {
+                let target = path.clone();
+                let bytes = content.as_bytes().to_vec();
+                tokio::task::spawn_blocking(move || write_atomically(&target, &bytes))
+                    .await
+                    .map_err(|_| "the write was interrupted".to_owned())
+                    .and_then(|r| r.map_err(|e| e.to_string()))
+            }
+            Err(response) => return response,
+        };
         match written {
-            Ok(Ok(())) => {
-                tracing::info!(uid, path = %path.display(), "configuration file replaced");
-                Response::Written {
-                    path: path.to_owned(),
-                }
+            Ok(()) => {
+                tracing::info!(uid, path = %path.display(), account, "configuration file replaced");
+                Response::Written { path }
             }
-            Ok(Err(e)) => {
+            Err(e) => {
                 tracing::warn!(path = %path.display(), error = %e, "writing a configuration file failed");
-                Response::error("write_failed", e.to_string())
+                Response::error("write_failed", e)
             }
-            Err(_) => Response::error("write_failed", "the write was interrupted"),
         }
+    }
+
+    async fn read_config(&self, file: ConfigFile, requested: Option<PathBuf>) -> Response {
+        let (path, account) = match self.config_target(file, requested).await {
+            Ok(target) => target,
+            Err(response) => return response,
+        };
+        let content = match self.as_account(account) {
+            Ok(Some(command)) => run_file_command(command, "read-config", &path, None)
+                .await
+                .and_then(|out| String::from_utf8(out).map_err(|_| "not a text file".to_owned()))
+                .map(Some),
+            Ok(None) => {
+                let target = path.clone();
+                tokio::task::spawn_blocking(move || read_limited(&target))
+                    .await
+                    .map_err(|_| "the read was interrupted".to_owned())
+                    .and_then(|r| r.map_err(|e| e.to_string()))
+            }
+            Err(response) => return response,
+        };
+        match content {
+            Ok(content) => Response::Config { path, content },
+            Err(e) => Response::error("read_failed", e),
+        }
+    }
+
+    /// A command prefix that runs as `account`; `None` when the helper can act
+    /// itself (its own files, or the account is the helper's own).
+    fn as_account(&self, account: Option<u32>) -> Result<Option<Command>, Response> {
+        let Some(account) = account else {
+            return Ok(None);
+        };
+        if account == rustix::process::geteuid().as_raw() {
+            return Ok(None);
+        }
+        if self.config.install.accounts == Accounts::Current {
+            return Err(Response::error(
+                "not_allowed",
+                "without root the helper acts only as its own user",
+            ));
+        }
+        let passwd = std::fs::read_to_string(&self.config.passwd).unwrap_or_default();
+        let gid = discover::primary_gid(&passwd, account).ok_or_else(|| {
+            Response::error("not_allowed", format!("uid {account} has no account"))
+        })?;
+        let exe = helper_exe().map_err(|e| Response::error("write_failed", e))?;
+        let mut command = Command::new(&self.config.install.commands.setpriv);
+        command
+            .arg("--reuid")
+            .arg(account.to_string())
+            .arg("--regid")
+            .arg(gid.to_string())
+            .arg("--init-groups")
+            .arg("--")
+            .arg(exe);
+        Ok(Some(command))
+    }
+}
+
+/// This program, for running it again as another account.
+fn helper_exe() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find mirian-helper: {e}"))?;
+    // After an upgrade replaced the file, Linux shows the old one as "… (deleted)";
+    // the new file at the same path is the one to run.
+    let text = exe.to_string_lossy();
+    Ok(text
+        .strip_suffix(" (deleted)")
+        .map_or_else(|| exe.clone(), PathBuf::from))
+}
+
+/// Runs `mirian-helper <action> <path>` (already prefixed to switch accounts),
+/// feeding `input` and returning its output.
+async fn run_file_command(
+    mut command: Command,
+    action: &str,
+    path: &Path,
+    input: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+    command
+        .arg(action)
+        .arg(path)
+        .env_clear()
+        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("cannot switch accounts: {e}"))?;
+    let work = async {
+        if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+            stdin
+                .write_all(input)
+                .await
+                .map_err(|e| format!("cannot pass the file on: {e}"))?;
+            // Dropping stdin closes it, so the child sees the end of the input.
+        }
+        let mut stdout = Vec::new();
+        if let Some(out) = child.stdout.take() {
+            out.take(MAX_CONFIG_BYTES as u64 + 1)
+                .read_to_end(&mut stdout)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        let output = child.wait_with_output().await.map_err(|e| e.to_string())?;
+        Ok::<_, String>((stdout, output))
+    };
+    let (stdout, output) = tokio::time::timeout(std::time::Duration::from_secs(30), work)
+        .await
+        .map_err(|_| "the file operation took too long".to_owned())??;
+    if output.status.success() {
+        Ok(stdout)
+    } else {
+        let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        Err(if message.is_empty() {
+            format!("the file operation failed ({})", output.status)
+        } else {
+            message.chars().take(300).collect()
+        })
     }
 }
 
@@ -292,6 +491,8 @@ mod tests {
             electrs_conf: None,
             install: crate::config::InstallConfig::default(),
             remote: crate::config::RemoteConfig::default(),
+            proc_dir: dir.join("proc"),
+            passwd: dir.join("passwd"),
         }
     }
 
@@ -313,6 +514,7 @@ mod tests {
             &Request::WriteConfig {
                 file: ConfigFile::Bitcoin,
                 content: "server=1\n".into(),
+                path: None,
             },
         )
         .await
@@ -333,6 +535,7 @@ mod tests {
             &Request::WriteConfig {
                 file: ConfigFile::Bitcoin,
                 content: "rpcpassword=hunter2\n".into(),
+                path: None,
             },
         )
         .await
@@ -344,11 +547,110 @@ mod tests {
             &Request::WriteConfig {
                 file: ConfigFile::Electrs,
                 content: String::new(),
+                path: None,
             },
         )
         .await
         .unwrap();
         assert!(matches!(unmanaged, Response::Error { code, .. } if code == "not_configured"));
+    }
+
+    #[tokio::test]
+    async fn edits_the_conf_of_a_running_node_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let datadir = root.join("btc-node");
+        std::fs::create_dir_all(&datadir).unwrap();
+        let conf = datadir.join("bitcoin.conf");
+        std::fs::write(&conf, "server=1\n").unwrap();
+        std::fs::write(root.join("other.conf"), "x=1\n").unwrap();
+        // One running bitcoind, as /proc shows it.
+        let process = root.join("proc/4242");
+        std::fs::create_dir_all(&process).unwrap();
+        std::fs::write(
+            process.join("cmdline"),
+            format!("/usr/bin/bitcoind\0-datadir={}\0", datadir.display()),
+        )
+        .unwrap();
+        let uid = my_uid(root);
+        std::fs::write(
+            process.join("status"),
+            format!("Uid:\t{uid}\t{uid}\t{uid}\t{uid}\n"),
+        )
+        .unwrap();
+        let socket = start(config(root), vec![uid]);
+
+        let Response::Paths { running, .. } = call(&socket, &Request::Paths).await.unwrap() else {
+            panic!("expected paths");
+        };
+        assert_eq!(
+            running,
+            vec![discover::Found {
+                file: ConfigFile::Bitcoin,
+                path: conf.clone(),
+                uid,
+            }]
+        );
+
+        let read = call(
+            &socket,
+            &Request::ReadConfig {
+                file: ConfigFile::Bitcoin,
+                path: Some(conf.clone()),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            read,
+            Response::Config {
+                path: conf.clone(),
+                content: Some("server=1\n".into()),
+            }
+        );
+        let written = call(
+            &socket,
+            &Request::WriteConfig {
+                file: ConfigFile::Bitcoin,
+                content: "server=1\nrest=1\n".into(),
+                path: Some(conf.clone()),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(written, Response::Written { path: conf.clone() });
+        assert_eq!(
+            std::fs::read_to_string(&conf).unwrap(),
+            "server=1\nrest=1\n"
+        );
+
+        // A file no running node uses is refused, for reading and writing.
+        for request in [
+            Request::ReadConfig {
+                file: ConfigFile::Bitcoin,
+                path: Some(root.join("other.conf")),
+            },
+            Request::WriteConfig {
+                file: ConfigFile::Bitcoin,
+                content: String::new(),
+                path: Some(root.join("other.conf")),
+            },
+            Request::WriteConfig {
+                file: ConfigFile::Electrs,
+                content: String::new(),
+                path: Some(conf.clone()),
+            },
+        ] {
+            let answer = call(&socket, &request).await.unwrap();
+            assert!(
+                matches!(&answer, Response::Error { code, .. } if code == "not_allowed"),
+                "{answer:?}"
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(root.join("other.conf")).unwrap(),
+            "x=1\n"
+        );
     }
 
     #[tokio::test]

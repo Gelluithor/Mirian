@@ -176,7 +176,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     };
 
     let setup = auth::setup::init(&db, &config.data_dir).await?;
-    let monitor = Monitor::spawn(db.clone(), config.data_dir.clone());
+    let monitor = Monitor::spawn(db.clone(), config.data_dir.clone(), config.tools.clone());
     let state = AppState::new(
         db.clone(),
         setup,
