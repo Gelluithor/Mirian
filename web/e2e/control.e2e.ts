@@ -70,7 +70,7 @@ test('saving a config keeps the earlier version', async ({ page }, testInfo) => 
 	// The session may be older than ten minutes by now: confirm the password if asked.
 	const reauth = page.getByRole('dialog', { name: 'Potvrď heslo' });
 	if (await reauth.isVisible().catch(() => false)) {
-		await reauth.getByLabel('Heslo').fill('velvet-quarry-otter-lantern');
+		await reauth.getByLabel('Heslo', { exact: true }).fill('velvet-quarry-otter-lantern');
 		await reauth.getByRole('button', { name: 'Potvrdit' }).click();
 	}
 	await expect(page.getByText('Uloženo. Změny se projeví po příštím restartu.')).toBeVisible();
@@ -105,4 +105,69 @@ test('services show their state and settings can be exported', async ({ page }) 
 	expect(exported.format).toBe('mirian-settings');
 	expect(exported.settings['node.connection']?.network).toBe('regtest');
 	expect(errors).toEqual([]);
+});
+
+test('an update asks for the password and goes on after it', async ({ page }) => {
+	// The Bitcoin page holds several password sheets (services, configuration,
+	// updates): confirming in the update card must submit that card's form.
+	await page.route(
+		(url) => url.pathname === '/api/updates',
+		(route) =>
+			route.fulfill({
+				json: {
+					bitcoin: {
+						running: '28.1.0',
+						managed: null,
+						latest: '99.0',
+						update_available: true,
+						external: { exe: '/home/node/bin/bitcoind', units: ['bitcoind.service'] }
+					},
+					electrs: { running: '0.12.1', managed: null, latest: '0.12.1', update_available: false },
+					checked_at: Math.floor(Date.now() / 1000)
+				}
+			})
+	);
+	let posts = 0;
+	await page.route('**/api/updates/bitcoin', (route) => {
+		posts += 1;
+		if (posts === 1) {
+			return route.fulfill({
+				status: 403,
+				json: {
+					error: {
+						code: 'reauth_required',
+						message: 'Please confirm your password to continue.'
+					}
+				}
+			});
+		}
+		return route.fulfill({
+			status: 202,
+			json: {
+				kind: 'update',
+				state: 'done',
+				plan: null,
+				update: { software: 'bitcoin', from: '28.1.0', to: '99.0', external: true },
+				steps: [],
+				bitcoin_version: '99.0',
+				electrs_version: '0.12.1',
+				rust_version: '1.0.0',
+				signers: [],
+				error: null,
+				started_at: 1,
+				finished_at: 2
+			}
+		});
+	});
+
+	await page.goto('/bitcoin');
+	await expect(page.getByText(/nahradí \/home\/node\/bin\/bitcoind/)).toBeVisible();
+	await page.getByRole('button', { name: /Aktualizovat na 99\.0/ }).click();
+	const reauth = page.getByRole('dialog', { name: 'Potvrď heslo' });
+	await expect(reauth).toBeVisible();
+	await reauth.getByLabel('Heslo', { exact: true }).fill('velvet-quarry-otter-lantern');
+	await reauth.getByRole('button', { name: 'Potvrdit' }).click();
+	await expect(reauth).toBeHidden();
+	await expect(page.getByText('Aktualizováno na 99.0.')).toBeVisible();
+	expect(posts).toBe(2);
 });

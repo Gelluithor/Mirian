@@ -274,9 +274,14 @@ impl Server {
                 let toolchain = toolchain.ok_or_else(|| {
                     InstallError::new("missing_toolchain", "name the Rust toolchain to build with")
                 })?;
-                let build =
-                    install::compile_electrs(&self.config.install, &version, &toolchain, reporter)
-                        .await?;
+                let build = install::compile_electrs(
+                    &self.config.install,
+                    &version,
+                    &toolchain,
+                    install::BUILD_USER,
+                    reporter,
+                )
+                .await?;
                 std::fs::copy(build.join("out/bin/electrs"), next.join("electrs"))
                     .map_err(install::io_error("keeping the built electrs"))?;
                 let _ = std::fs::remove_dir_all(&build);
@@ -1252,6 +1257,81 @@ mod tests {
             symlink(exe, dir.join("exe")).unwrap();
             symlink(root, dir.join("root")).unwrap();
             std::fs::write(dir.join("cgroup"), cgroup).unwrap();
+        }
+
+        #[tokio::test]
+        async fn rebuilds_an_electrs_it_did_not_install() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let rust = TestSigner::new("rust");
+            let socket = start_install(root, &[&rust], 1);
+            let cargo = b"#!/bin/sh\n\
+                while [ $# -gt 0 ]; do [ \"$1\" = --root ] && out=$2; shift; done\n\
+                echo '   Compiling electrs v0.12.2' >&2\n\
+                mkdir -p \"$out/bin\" && printf 'electrs 0.12.2' > \"$out/bin/electrs\"\n";
+            rust_release(&root.join("downloads"), "1.99.1", cargo, &rust);
+            let (installed, _) = send(
+                &socket,
+                Request::InstallToolchain {
+                    version: "1.99.1".into(),
+                },
+            )
+            .await;
+            assert!(
+                matches!(installed, Response::Installed { .. }),
+                "{installed:?}"
+            );
+
+            let bin = root.join("home/node/.cargo/bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            std::fs::write(bin.join("electrs"), "electrs 0.12.1").unwrap();
+            let host = root.join("host");
+            std::fs::create_dir_all(root.join("proc/self")).unwrap();
+            std::fs::create_dir_all(&host).unwrap();
+            std::os::unix::fs::symlink(&host, root.join("proc/self/root")).unwrap();
+            fake_process(
+                &root.join("proc"),
+                42,
+                &bin.join("electrs"),
+                &host,
+                "0::/system.slice/electrs.service\n",
+            );
+
+            let update = Request::UpdateExternal {
+                software: Software::Electrs,
+                version: "0.12.2".into(),
+                min_signatures: 1,
+                toolchain: Some("1.99.1".into()),
+                from: Some("0.12.1".into()),
+            };
+            let (response, progress) = send(&socket, update).await;
+            let Response::External(updated) = response else {
+                panic!("{response:?} {progress:?}");
+            };
+            assert_eq!(updated.units, ["electrs.service"]);
+            assert!(progress.iter().any(|p| p.stage == "compile"));
+            assert_eq!(
+                std::fs::read_to_string(bin.join("electrs")).unwrap(),
+                "electrs 0.12.2"
+            );
+            assert!(!root.join("work/build/electrs-0.12.2").exists());
+            // Mirian's own installation stays untouched.
+            assert!(!root.join("opt/electrs").exists());
+            let log = std::fs::read_to_string(root.join("systemctl.log")).unwrap();
+            assert!(log.contains("restart --no-block electrs.service"), "{log}");
+
+            let (response, _) = send(
+                &socket,
+                Request::RestoreExternal {
+                    software: Software::Electrs,
+                },
+            )
+            .await;
+            assert!(matches!(response, Response::External(_)), "{response:?}");
+            assert_eq!(
+                std::fs::read_to_string(bin.join("electrs")).unwrap(),
+                "electrs 0.12.1"
+            );
         }
 
         #[tokio::test]
