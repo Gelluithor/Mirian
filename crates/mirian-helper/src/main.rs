@@ -13,10 +13,33 @@ struct Cli {
     /// The helper's configuration file (must be owned by root).
     #[arg(long, env = "MIRIAN_HELPER_CONFIG", default_value = DEFAULT_CONFIG)]
     config: PathBuf,
+    #[command(subcommand)]
+    action: Option<Action>,
+}
+
+/// One file operation, run by the helper itself after switching to the account
+/// that owns the file (never meant to be typed).
+#[derive(Debug, clap::Subcommand)]
+enum Action {
+    /// Replaces a configuration file with the content on standard input.
+    #[command(hide = true)]
+    WriteConfig { path: PathBuf },
+    /// Prints a configuration file.
+    #[command(hide = true)]
+    ReadConfig { path: PathBuf },
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(action) = cli.action {
+        return match file_action(action) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     tracing_subscriber::fmt()
         .with_target(false)
         .with_env_filter(
@@ -66,4 +89,30 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
         }
         Ok(())
     })
+}
+
+fn file_action(action: Action) -> Result<(), String> {
+    use mirian_helper::files::{MAX_CONFIG_BYTES, read_limited, write_atomically};
+    use std::io::{Read, Write};
+    match action {
+        Action::WriteConfig { path } => {
+            let mut content = Vec::new();
+            std::io::stdin()
+                .take(MAX_CONFIG_BYTES as u64 + 1)
+                .read_to_end(&mut content)
+                .map_err(|e| e.to_string())?;
+            if content.len() > MAX_CONFIG_BYTES {
+                return Err("the file is larger than 64 KiB".to_owned());
+            }
+            write_atomically(&path, &content).map_err(|e| e.to_string())
+        }
+        Action::ReadConfig { path } => {
+            let content = read_limited(&path)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("{} does not exist", path.display()))?;
+            std::io::stdout()
+                .write_all(content.as_bytes())
+                .map_err(|e| e.to_string())
+        }
+    }
 }

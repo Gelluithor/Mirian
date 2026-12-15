@@ -11,6 +11,7 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 use tokio::sync::{Notify, watch};
 
+use crate::control::Tools;
 use crate::history;
 use crate::node::conf::BitcoinConf;
 use crate::node::detect::{chain_matches, loopback_for};
@@ -21,6 +22,8 @@ use crate::system::{self, SystemProbe, SystemStatus};
 
 /// How often the node is polled.
 const POLL: Duration = Duration::from_secs(5);
+/// How often `bitcoin.conf` is read again.
+const CONF_REFRESH: Duration = Duration::from_secs(60);
 /// How often fee estimates are refreshed (they change per block).
 const FEE_REFRESH: Duration = Duration::from_secs(60);
 /// How often history is written.
@@ -119,10 +122,10 @@ pub struct Monitor {
 
 impl Monitor {
     /// Starts the collector task.
-    pub fn spawn(db: SqlitePool, data_dir: PathBuf) -> Self {
+    pub fn spawn(db: SqlitePool, data_dir: PathBuf, tools: Tools) -> Self {
         let (tx, rx) = watch::channel(Arc::new(Snapshot::default()));
         let reload = Arc::new(Notify::new());
-        tokio::spawn(run(db, data_dir, tx, Arc::clone(&reload)));
+        tokio::spawn(run(db, data_dir, tools, tx, Arc::clone(&reload)));
         Self {
             snapshot: rx,
             reload,
@@ -151,21 +154,21 @@ struct Target {
     connection: Connection,
     rpc: RpcClient,
     http: reqwest::Client,
-    conf: BitcoinConf,
+    /// `bitcoin.conf`; `None` when neither the panel nor the helper can read it.
+    conf: Option<BitcoinConf>,
+    conf_read_at: Option<Instant>,
 }
 
 impl Target {
     fn new(connection: Connection) -> anyhow::Result<Self> {
         let rpc = RpcClient::new(connection.rpc_addr(), connection.cookie_path())?;
         let http = reqwest::Client::builder().no_proxy().build()?;
-        let conf = std::fs::read_to_string(connection.bitcoin_conf_path())
-            .map(|t| BitcoinConf::parse(&t))
-            .unwrap_or_default();
         Ok(Self {
             connection,
             rpc,
             http,
-            conf,
+            conf: Some(BitcoinConf::default()),
+            conf_read_at: None,
         })
     }
 }
@@ -182,6 +185,7 @@ struct State {
 async fn run(
     db: SqlitePool,
     data_dir: PathBuf,
+    tools: Tools,
     tx: watch::Sender<Arc<Snapshot>>,
     reload: Arc<Notify>,
 ) {
@@ -207,6 +211,13 @@ async fn run(
             };
             state = State::default();
             need_reload = false;
+        }
+        // bitcoin.conf changes rarely, and the editor reloads the monitor after saving.
+        if let Some(t) = target.as_mut()
+            && t.conf_read_at.is_none_or(|at| at.elapsed() >= CONF_REFRESH)
+        {
+            t.conf = crate::control::config::load_bitcoin_conf(&tools, &t.connection).await;
+            t.conf_read_at = Some(Instant::now());
         }
 
         let snapshot = collect(target.as_ref(), &mut probe, &mut state, &db, &data_dir).await;
@@ -385,7 +396,10 @@ fn summarize_peers(list: &[rpc::PeerInfo]) -> PeerSummary {
 }
 
 fn config_warnings(target: &Target, pruned: Option<bool>) -> Vec<&'static str> {
-    let conf = &target.conf;
+    let Some(conf) = &target.conf else {
+        // Guessing from an unreadable file would only produce wrong warnings.
+        return vec!["conf_unreadable"];
+    };
     let network = target.connection.network;
     let mut out = Vec::new();
     let with_electrs = target.connection.electrs_addr.is_some();
@@ -671,7 +685,7 @@ mod tests {
             electrs_conf: None,
         })
         .unwrap();
-        t.conf = BitcoinConf::parse(conf);
+        t.conf = Some(BitcoinConf::parse(conf));
         t
     }
 

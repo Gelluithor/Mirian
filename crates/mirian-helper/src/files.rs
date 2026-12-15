@@ -56,8 +56,40 @@ pub fn check_content(file: ConfigFile, content: &str) -> Result<(), ContentError
     Ok(())
 }
 
+/// Reads a configuration file: `Ok(None)` when it does not exist. Refuses
+/// symbolic links, other non-regular files and files over the size limit.
+pub fn read_limited(path: &Path) -> Result<Option<String>, WriteError> {
+    use std::io::Read;
+    let shown = path.display().to_string();
+    let before = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => meta,
+        Ok(_) => return Err(WriteError::NotRegular(shown)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let file = std::fs::File::open(path)?;
+    // The file opened must be the one checked, not a link swapped in meanwhile.
+    let opened = file.metadata()?;
+    if opened.dev() != before.dev() || opened.ino() != before.ino() {
+        return Err(WriteError::NotRegular(shown));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_CONFIG_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_CONFIG_BYTES {
+        return Err(WriteError::TooLarge(shown));
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| WriteError::NotText(shown))
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WriteError {
+    #[error("{0} is larger than 64 KiB")]
+    TooLarge(String),
+    #[error("{0} is not a text file")]
+    NotText(String),
     #[error("{0} is a symbolic link or not a regular file")]
     NotRegular(String),
     #[error("the folder of {0} does not exist")]

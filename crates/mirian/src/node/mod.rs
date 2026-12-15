@@ -10,6 +10,7 @@ pub mod rpc;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
+use mirian_helper::ConfigFile;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
@@ -181,19 +182,19 @@ impl Connection {
         }
         // The editor reads and may write these files, so they cannot point at anything else
         // the panel can reach (such as its own database).
-        let has_extension = |path: &PathBuf, ext: &str| path.extension().is_some_and(|e| e == ext);
+        let fits = mirian_helper::discover::extension_fits;
         if self
             .bitcoin_conf
             .as_ref()
-            .is_some_and(|p| !has_extension(p, "conf"))
+            .is_some_and(|p| !fits(ConfigFile::Bitcoin, p))
             || self
                 .electrs_conf
                 .as_ref()
-                .is_some_and(|p| !has_extension(p, "toml"))
+                .is_some_and(|p| !fits(ConfigFile::Electrs, p))
         {
             return Err((
                 "conf_extension",
-                "bitcoin.conf must end in .conf and the electrs configuration in .toml.",
+                "bitcoin.conf must end in .conf and the electrs configuration in .toml or .conf.",
             ));
         }
         let ports = [
@@ -275,6 +276,9 @@ mod tests {
         let mut conn = sample();
         conn.bitcoin_conf = Some(PathBuf::from("/etc/bitcoin/bitcoin.conf"));
         conn.electrs_conf = Some(PathBuf::from("/etc/electrs/config.toml"));
+        assert_eq!(conn.validate(), Ok(()));
+        // electrs reads TOML whatever the name; many guides call it electrs.conf.
+        conn.electrs_conf = Some(PathBuf::from("/home/node/.electrs/electrs.conf"));
         assert_eq!(conn.validate(), Ok(()));
         conn.bitcoin_conf = Some(PathBuf::from("/var/lib/mirian/mirian.sqlite"));
         assert_eq!(conn.validate().map_err(|e| e.0), Err("conf_extension"));

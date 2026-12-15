@@ -109,4 +109,43 @@ fi
 # The panel is connected to the new node.
 call GET /node/connection
 echo
+
+# A node of its own, as many people run one: another account, its data and
+# bitcoin.conf in a folder of its own. The helper must find that file, read and
+# write it as that account, and refuse anything else.
+useradd --create-home nodeuser
+install -d -o nodeuser -g nodeuser -m 0750 /srv/own
+printf 'regtest=1\n[regtest]\nport=18555\nrpcport=18556\nlisten=0\n' >/srv/own/bitcoin.conf
+chown nodeuser:nodeuser /srv/own/bitcoin.conf
+chmod 0600 /srv/own/bitcoin.conf
+setpriv --reuid nodeuser --regid nodeuser --init-groups \
+	/opt/mirian/bitcoin/bin/bitcoind -datadir=/srv/own -daemon
+sleep 2
+python3 - <<'PY'
+import json, socket
+
+def helper(request):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect("/run/mirian-helper/helper.sock")
+    s.sendall(json.dumps(request).encode() + b"\n")
+    answer = s.makefile().readline()
+    return json.loads(answer)
+
+conf = "/srv/own/bitcoin.conf"
+paths = helper({"op": "paths"})
+assert conf in [f["path"] for f in paths["running"]], paths
+read = helper({"op": "read_config", "file": "bitcoin", "path": conf})
+assert read.get("content", "").startswith("regtest=1"), read
+text = read["content"] + "rest=1\n"
+written = helper({"op": "write_config", "file": "bitcoin", "path": conf, "content": text})
+assert written == {"result": "written", "path": conf}, written
+refused = helper({"op": "write_config", "file": "bitcoin", "path": "/etc/bitcoin.conf", "content": ""})
+assert refused.get("code") == "not_allowed", refused
+print("helper edits the running node's own bitcoin.conf")
+PY
+[ "$(stat -c %U:%a /srv/own/bitcoin.conf)" = nodeuser:600 ] || { stat /srv/own/bitcoin.conf; exit 1; }
+grep -q '^rest=1' /srv/own/bitcoin.conf
+[ ! -e /etc/bitcoin.conf ]
+pkill -u nodeuser bitcoind || true
+
 echo "the wizard installed a working node"

@@ -28,6 +28,12 @@ pub struct HelperConfig {
     /// Settings for remote access (Tailscale and Tor).
     #[serde(default)]
     pub remote: RemoteConfig,
+    /// Where to look for running processes (tests use a stand-in).
+    #[serde(default = "default_proc_dir")]
+    pub proc_dir: PathBuf,
+    /// The account database, for home directories (tests use a stand-in).
+    #[serde(default = "default_passwd")]
+    pub passwd: PathBuf,
 }
 
 /// What remote access may expose and how.
@@ -153,6 +159,14 @@ fn default_socket() -> PathBuf {
     PathBuf::from(DEFAULT_SOCKET)
 }
 
+fn default_proc_dir() -> PathBuf {
+    PathBuf::from("/proc")
+}
+
+fn default_passwd() -> PathBuf {
+    PathBuf::from("/etc/passwd")
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("cannot read {path}: {source}")]
@@ -177,7 +191,7 @@ impl HelperConfig {
         for file in [&config.bitcoin_conf, &config.electrs_conf]
             .into_iter()
             .flatten()
-            .chain([&config.socket])
+            .chain([&config.socket, &config.proc_dir, &config.passwd])
             .chain([
                 &install.downloads,
                 &install.work_dir,

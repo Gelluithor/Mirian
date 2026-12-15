@@ -211,7 +211,11 @@ impl Panel {
         .await
         .unwrap();
         let token = session::create(&pool, user_id, None, None).await.unwrap();
-        let monitor = Monitor::spawn(pool.clone(), std::env::temp_dir());
+        let monitor = Monitor::spawn(
+            pool.clone(),
+            std::env::temp_dir(),
+            mirian::control::Tools::default(),
+        );
         let sources = mirian::install::download::Sources {
             bitcoin: "http://127.0.0.1:9".into(),
             rust: "http://127.0.0.1:9".into(),

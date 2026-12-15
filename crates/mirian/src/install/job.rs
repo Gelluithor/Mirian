@@ -730,7 +730,11 @@ impl Installer {
             files.push((ConfigFile::Electrs, generate::electrs_conf(&config, db_dir)));
         }
         for (file, content) in files {
-            let request = Request::WriteConfig { file, content };
+            let request = Request::WriteConfig {
+                file,
+                content,
+                path: None,
+            };
             match self.helper(socket, &request, "configure").await? {
                 Response::Written { path } => match file {
                     ConfigFile::Bitcoin => node.bitcoin_conf = Some(path),

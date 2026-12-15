@@ -134,14 +134,11 @@ fn default_lines() -> usize {
 }
 
 /// Bitcoin Core's `debug.log`, honouring `debuglogfile`.
-fn debug_log_path(connection: &Connection) -> PathBuf {
+fn debug_log_path(connection: &Connection, conf: &BitcoinConf) -> PathBuf {
     let mut dir = connection.bitcoin_datadir.clone();
     if let Some(sub) = connection.network.subdir() {
         dir.push(sub);
     }
-    let conf = std::fs::read_to_string(connection.bitcoin_conf_path())
-        .map(|t| BitcoinConf::parse(&t))
-        .unwrap_or_default();
     match conf.get(connection.network, "debuglogfile") {
         Some(file) if !file.is_empty() && file != "0" => dir.join(file),
         _ => dir.join("debug.log"),
@@ -157,12 +154,18 @@ async fn follow_logs(
     let service = service_from(&service)?;
     let lines = query.lines.clamp(1, 5000);
     let file = match service {
-        Service::Bitcoind => Connection::load(&state.db)
-            .await?
-            .map(|c| debug_log_path(&c))
-            // Only a log file is shown, whatever debuglogfile says.
-            .filter(|p| p.extension().is_some_and(|e| e == "log"))
-            .filter(|p| std::fs::File::open(p).is_ok()),
+        Service::Bitcoind => match Connection::load(&state.db).await? {
+            Some(connection) => {
+                let conf = config::load_bitcoin_conf(&state.tools, &connection)
+                    .await
+                    .unwrap_or_default();
+                Some(debug_log_path(&connection, &conf))
+            }
+            None => None,
+        }
+        // Only a log file is shown, whatever debuglogfile says.
+        .filter(|p| p.extension().is_some_and(|e| e == "log"))
+        .filter(|p| std::fs::File::open(p).is_ok()),
         Service::Electrs => None,
     };
     let file_available = file.is_some();
@@ -259,19 +262,20 @@ fn lint(file: ConfigFile, content: &str, connection: &Connection) -> Vec<Problem
 }
 
 /// Reads the current file; `Ok(None)` when it does not exist.
-async fn read_current(located: &Located) -> Result<Option<String>, ApiError> {
-    let Some(path) = &located.path else {
-        return Ok(None);
-    };
-    match tokio::fs::read_to_string(path).await {
-        Ok(text) => Ok(Some(text)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(ApiError::Forbidden {
-            code: "config_unreadable",
-            message: "The panel may not read this file. Add its user to the node's group.",
-        }),
-        Err(e) => Err(ApiError::bad_request("config_unreadable", e.to_string())),
-    }
+async fn read_current(
+    state: &AppState,
+    located: &Located,
+    file: ConfigFile,
+) -> Result<Option<String>, ApiError> {
+    config::read(&state.tools, located, file)
+        .await
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::PermissionDenied => ApiError::Forbidden {
+                code: "config_unreadable",
+                message: "The panel may not read this file. Add its user to the node's group.",
+            },
+            _ => ApiError::bad_request("config_unreadable", e.to_string()),
+        })
 }
 
 #[derive(Debug, Serialize)]
@@ -294,7 +298,7 @@ async fn read_config(
     let file = file_from(&file)?;
     let connection = require_connection(&state).await?;
     let located = config::locate(&state.tools, &connection, file).await;
-    let current = read_current(&located).await?;
+    let current = read_current(&state, &located, file).await?;
     let content = current.clone().unwrap_or_default();
     Ok(Json(ConfigView {
         file: file_slug(file),
@@ -328,7 +332,9 @@ async fn check_config(
     let file = file_from(&file)?;
     let connection = require_connection(&state).await?;
     let located = config::locate(&state.tools, &connection, file).await;
-    let current = read_current(&located).await?.unwrap_or_default();
+    let current = read_current(&state, &located, file)
+        .await?
+        .unwrap_or_default();
     Ok(Json(CheckResponse {
         problems: lint(file, &request.content, &connection),
         diff: config::diff(&current, &request.content),
@@ -379,7 +385,7 @@ async fn save_config(
         .as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or_default();
-    let current = read_current(&located).await?;
+    let current = read_current(&state, &located, file).await?;
     if hash(current.as_deref().unwrap_or_default()) != request.base_hash {
         return Err(ApiError::Conflict {
             code: "config_changed",
@@ -896,21 +902,22 @@ mod tests {
             bitcoin_conf: None,
             electrs_conf: None,
         };
+        let conf = |text: &str| BitcoinConf::parse(text);
         assert_eq!(
-            debug_log_path(&connection),
+            debug_log_path(&connection, &conf("")),
             dir.path().join("regtest/debug.log")
         );
-        std::fs::write(
-            dir.path().join("bitcoin.conf"),
-            "regtest=1\n[regtest]\ndebuglogfile=/var/log/bitcoin.log\n",
-        )
-        .unwrap();
         assert_eq!(
-            debug_log_path(&connection),
+            debug_log_path(
+                &connection,
+                &conf("regtest=1\n[regtest]\ndebuglogfile=/var/log/bitcoin.log\n")
+            ),
             PathBuf::from("/var/log/bitcoin.log")
         );
         connection.network = crate::node::Network::Main;
-        std::fs::write(dir.path().join("bitcoin.conf"), "debuglogfile=core.log\n").unwrap();
-        assert_eq!(debug_log_path(&connection), dir.path().join("core.log"));
+        assert_eq!(
+            debug_log_path(&connection, &conf("debuglogfile=core.log\n")),
+            dir.path().join("core.log")
+        );
     }
 }

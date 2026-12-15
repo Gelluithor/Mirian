@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The configuration editor now edits the files the running node really uses
+  (for example `/mnt/node/bitcoin.conf` or `~/.electrs/electrs.conf`), not only
+  the paths in `/etc/mirian/helper.toml`. mirian-helper finds them from the
+  running `bitcoind` and `electrs` and reads and writes them as the account
+  that owns them, never as root.
+- When the panel may not read `bitcoin.conf`, it reads it through
+  mirian-helper, and otherwise says so instead of warning about a missing
+  `rest=1`.
+- The electrs configuration may end in `.conf` as well as `.toml`.
+
 ## [0.1.1] - 2026-12-15
 
 ### Fixed

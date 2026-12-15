@@ -209,6 +209,8 @@ export const en = {
 	'state.electrs.timeout': 'Answers too slowly',
 	'state.electrs.error': 'Error',
 
+	'configWarning.conf_unreadable':
+		'The panel cannot read bitcoin.conf, so it cannot check it. Let the node’s group read the file (chmod g+r) or install mirian-helper.',
 	'configWarning.rest_disabled':
 		'The REST interface of Bitcoin Core is off. electrs 0.12 needs it: add rest=1 to bitcoin.conf.',
 	'configWarning.pruned_with_electrs':
@@ -377,7 +379,7 @@ export const en = {
 	'config.writer.direct': 'saved directly by the panel',
 	'config.writer.none': 'read-only',
 	'config.readOnlyHint':
-		'The panel can show this file but not save it. Install mirian-helper and list the file in /etc/mirian/helper.toml.',
+		'The panel can show this file but not save it. With mirian-helper installed it saves the file of a running node; start the node, or list the file in /etc/mirian/helper.toml.',
 	'config.missingFile': 'The file does not exist yet; Bitcoin Core then runs with its defaults.',
 	'config.editorLabel': 'Contents of {file}',
 	'config.problems': 'Problems found',
@@ -533,7 +535,8 @@ export const en = {
 	'error.not_connected': 'No node is connected yet.',
 	'error.detect_timeout': 'Searching took too long. Fill in the connection by hand.',
 	'error.conf_not_absolute': 'Configuration files must be absolute paths.',
-	'error.conf_extension': 'bitcoin.conf must end in .conf and the electrs configuration in .toml.',
+	'error.conf_extension':
+		'bitcoin.conf must end in .conf and the electrs configuration in .toml or .conf.',
 	'error.config_invalid': 'The file has errors; fix them before saving.',
 	'error.config_changed':
 		'The file was changed meanwhile. Reload the page and apply your edits again.',
@@ -1070,6 +1073,8 @@ export const cs: Messages = {
 	'state.electrs.timeout': 'Odpovídá příliš pomalu',
 	'state.electrs.error': 'Chyba',
 
+	'configWarning.conf_unreadable':
+		'Panel nemůže číst bitcoin.conf, a tak ho nemůže zkontrolovat. Povol skupině uzlu soubor číst (chmod g+r), nebo nainstaluj mirian-helper.',
 	'configWarning.rest_disabled':
 		'REST rozhraní Bitcoin Core je vypnuté. electrs 0.12 ho potřebuje: přidej rest=1 do bitcoin.conf.',
 	'configWarning.pruned_with_electrs':
@@ -1237,7 +1242,7 @@ export const cs: Messages = {
 	'config.writer.direct': 'panel ukládá přímo',
 	'config.writer.none': 'jen pro čtení',
 	'config.readOnlyHint':
-		'Panel soubor zobrazí, ale nemůže ho uložit. Nainstaluj mirian-helper a uveď soubor v /etc/mirian/helper.toml.',
+		'Panel soubor zobrazí, ale nemůže ho uložit. S nainstalovaným mirian-helper ukládá soubor běžícího uzlu: spusť uzel, nebo soubor uveď v /etc/mirian/helper.toml.',
 	'config.missingFile': 'Soubor zatím neexistuje; Bitcoin Core pak běží s výchozím nastavením.',
 	'config.editorLabel': 'Obsah souboru {file}',
 	'config.problems': 'Nalezené problémy',
@@ -1394,7 +1399,8 @@ export const cs: Messages = {
 	'error.not_connected': 'Zatím není připojený žádný node.',
 	'error.detect_timeout': 'Hledání trvalo příliš dlouho. Vyplň připojení ručně.',
 	'error.conf_not_absolute': 'Konfigurační soubory zadej jako absolutní cesty.',
-	'error.conf_extension': 'bitcoin.conf musí končit na .conf a konfigurace electrs na .toml.',
+	'error.conf_extension':
+		'bitcoin.conf musí končit na .conf a konfigurace electrs na .toml nebo .conf.',
 	'error.config_invalid': 'Soubor obsahuje chyby; před uložením je oprav.',
 	'error.config_changed':
 		'Soubor se mezitím změnil. Načti stránku znovu a úpravy proveď ještě jednou.',
