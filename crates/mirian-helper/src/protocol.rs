@@ -156,6 +156,23 @@ pub enum Request {
     /// Verifies Mirian `version` from the panel's downloads, installs it and
     /// restarts both services.
     UpgradeMirian { version: String },
+    /// Describes the running `software` when Mirian did not install it: its
+    /// binary, its services and whether the panel may update it.
+    ExternalInfo { software: Software },
+    /// Verifies `version` (signatures for Bitcoin Core, a build from source
+    /// for electrs), keeps the current binaries, replaces them and restarts
+    /// the services that run them. `from` is the version running now.
+    UpdateExternal {
+        software: Software,
+        version: String,
+        min_signatures: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toolchain: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    /// Puts back the binaries kept by the last `UpdateExternal` and restarts.
+    RestoreExternal { software: Software },
     /// Reports Tailscale and the Tor onion services.
     RemoteStatus,
     /// Serves the panel in the tailnet with `tailscale serve`, or stops it.
@@ -206,6 +223,7 @@ pub enum Response {
         tailscale: TailscaleState,
         tor: TorState,
     },
+    External(crate::external::External),
     Artifact {
         name: String,
         /// `archive`, `deb` or `rpm`.

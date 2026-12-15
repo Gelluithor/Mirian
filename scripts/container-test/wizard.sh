@@ -148,4 +148,61 @@ grep -q '^rest=1' /srv/own/bitcoin.conf
 [ ! -e /etc/bitcoin.conf ]
 pkill -u nodeuser bitcoind || true
 
+# The same node run from that account's own copy of Bitcoin Core as a systemd
+# service: the helper updates it in place with the verified release (as that
+# account), restarts the service and can go back.
+version="$(basename "$(readlink /opt/mirian/bitcoin)")"
+version="${version#bitcoin-}"
+install -d -o nodeuser -g nodeuser /home/nodeuser/bin
+for program in bitcoind bitcoin-cli; do
+	install -o nodeuser -g nodeuser -m 0755 "/opt/mirian/bitcoin/bin/$program" /home/nodeuser/bin/
+done
+for _ in $(seq 1 30); do pgrep -u nodeuser bitcoind >/dev/null || break; sleep 1; done
+systemd-run --unit own-bitcoind --uid nodeuser --gid nodeuser \
+	/home/nodeuser/bin/bitcoind -datadir=/srv/own
+sleep 2
+before="$(stat -c %i /home/nodeuser/bin/bitcoind)"
+VERSION="$version" python3 - <<'PY'
+import json, os, socket
+
+def helper(request):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect("/run/mirian-helper/helper.sock")
+    s.sendall(json.dumps(request).encode() + b"\n")
+    for line in s.makefile():
+        answer = json.loads(line)
+        if answer.get("result") != "progress":
+            return answer
+
+info = helper({"op": "external_info", "software": "bitcoin"})
+assert info.get("exe") == "/home/nodeuser/bin/bitcoind", info
+assert info.get("units") == ["own-bitcoind.service"], info
+updated = helper({"op": "update_external", "software": "bitcoin", "version": os.environ["VERSION"],
+                  "min_signatures": 3, "from": os.environ["VERSION"]})
+assert updated.get("result") == "external", updated
+assert len(updated.get("signers", [])) >= 3, updated
+print("helper updated the node's own Bitcoin Core")
+PY
+after="$(stat -c %i /home/nodeuser/bin/bitcoind)"
+[ "$before" != "$after" ] || { echo "bitcoind was not replaced"; exit 1; }
+[ "$(stat -c %U:%a /home/nodeuser/bin/bitcoind)" = nodeuser:755 ] || { stat /home/nodeuser/bin/bitcoind; exit 1; }
+cmp /home/nodeuser/bin/bitcoind /opt/mirian/bitcoin/bin/bitcoind
+# Wait until the service runs the new file (no longer "… (deleted)").
+for _ in $(seq 1 60); do
+	pid="$(systemctl show -P MainPID own-bitcoind.service)"
+	if [ "$pid" != 0 ] && ! readlink "/proc/$pid/exe" | grep -q deleted; then break; fi
+	sleep 1
+done
+systemctl is-active own-bitcoind.service
+python3 - <<'PY'
+import json, socket
+s = socket.socket(socket.AF_UNIX)
+s.connect("/run/mirian-helper/helper.sock")
+s.sendall(b'{"op": "restore_external", "software": "bitcoin"}\n')
+answer = json.loads(s.makefile().readline())
+assert answer.get("result") == "external", answer
+print("helper went back to the kept version")
+PY
+systemctl stop own-bitcoind.service || true
+
 echo "the wizard installed a working node"

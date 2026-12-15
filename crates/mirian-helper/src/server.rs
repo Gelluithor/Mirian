@@ -11,6 +11,7 @@ use tokio::sync::{Mutex, mpsc};
 
 use crate::config::{Accounts, HelperConfig};
 use crate::discover;
+use crate::external::{self, Target};
 use crate::files::{MAX_CONFIG_BYTES, check_content, read_limited, write_atomically};
 use crate::install::{self, InstallError, Reporter};
 use crate::protocol::{ConfigFile, MAX_REQUEST_BYTES, Request, Response, Software, read_line};
@@ -169,6 +170,11 @@ impl Server {
                 })
                 .await
             }
+            request @ (Request::ExternalInfo { .. }
+            | Request::UpdateExternal { .. }
+            | Request::RestoreExternal { .. }) => {
+                self.external_request(request, uid, &reporter).await
+            }
             Request::RemoteStatus => remote::status(&self.config).await,
             Request::Tailscale { enable } => {
                 let _guard = self.write_lock.lock().await;
@@ -187,6 +193,198 @@ impl Server {
                 .await
             }
         }
+    }
+
+    async fn external_request(&self, request: Request, uid: u32, reporter: &Reporter) -> Response {
+        match request {
+            Request::ExternalInfo { software } => {
+                let config = self.config.clone();
+                blocking(move || Ok(Response::External(external::info(&config, software))))
+                    .await
+                    .unwrap_or_else(InstallError::into_response)
+            }
+            Request::UpdateExternal {
+                software,
+                version,
+                min_signatures,
+                toolchain,
+                from,
+            } => {
+                let update = ExternalUpdate {
+                    software,
+                    version,
+                    min_signatures,
+                    toolchain,
+                    from,
+                };
+                self.install_step(
+                    uid,
+                    "update_external",
+                    self.update_external(update, reporter),
+                )
+                .await
+            }
+            Request::RestoreExternal { software } => {
+                self.install_step(uid, "restore_external", self.restore_external(software))
+                    .await
+            }
+            _ => Response::error("invalid_request", "not an external request"),
+        }
+    }
+
+    /// Verifies the new release into the helper's folder, keeps the current
+    /// binaries, replaces them and restarts the services.
+    async fn update_external(
+        &self,
+        update: ExternalUpdate,
+        reporter: &Reporter,
+    ) -> Result<Response, InstallError> {
+        let ExternalUpdate {
+            software,
+            version,
+            min_signatures,
+            toolchain,
+            from,
+        } = update;
+        let target = self.locate(software).await?;
+        let names = external::programs(software, &target);
+        let next = external::work_dir(&self.config, software).join("next");
+        external::fresh_dir(&next)?;
+        let signers = match software {
+            Software::Bitcoin => {
+                let config = self.config.install.clone();
+                let (next, wanted, reporter) = (next.clone(), names.clone(), reporter.clone());
+                blocking_value(move || {
+                    let verified =
+                        install::verify_bitcoin(&config, &version, min_signatures, &reporter)?;
+                    reporter.report("extract", 0, 0, None);
+                    let files: Vec<(String, PathBuf)> = wanted
+                        .iter()
+                        .map(|n| (format!("bitcoin-{version}/bin/{n}"), next.join(n)))
+                        .collect();
+                    let files: Vec<(&str, PathBuf)> =
+                        files.iter().map(|(a, b)| (a.as_str(), b.clone())).collect();
+                    crate::archive::extract_files(&verified.archive, &files)?;
+                    let _ = std::fs::remove_dir_all(&verified.stage);
+                    Ok(verified.signers)
+                })
+                .await?
+            }
+            Software::Electrs => {
+                let toolchain = toolchain.ok_or_else(|| {
+                    InstallError::new("missing_toolchain", "name the Rust toolchain to build with")
+                })?;
+                let build =
+                    install::compile_electrs(&self.config.install, &version, &toolchain, reporter)
+                        .await?;
+                std::fs::copy(build.join("out/bin/electrs"), next.join("electrs"))
+                    .map_err(install::io_error("keeping the built electrs"))?;
+                let _ = std::fs::remove_dir_all(&build);
+                Vec::new()
+            }
+        };
+
+        reporter.report("backup", 0, 0, None);
+        external::back_up(&self.config, software, &target, &names, from.as_deref())?;
+        reporter.report("replace", 0, 0, None);
+        let previous = external::work_dir(&self.config, software).join("previous");
+        for (i, name) in names.iter().enumerate() {
+            if let Err(e) = self
+                .place(&next.join(name), &target.dir().join(name), &target)
+                .await
+            {
+                // Put back what was replaced already, so the folder stays one version.
+                for done in &names[..i] {
+                    let _ = self
+                        .place(&previous.join(done), &target.dir().join(done), &target)
+                        .await;
+                }
+                return Err(e);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&next);
+        tracing::info!(
+            software = software.name(),
+            exe = %target.exe.display(),
+            "external program updated"
+        );
+        reporter.report("restart", 0, 0, None);
+        self.restart_units(&target.units).await?;
+        Ok(Response::External(external::External {
+            exe: Some(target.exe),
+            units: target.units,
+            problem: None,
+            previous: from,
+            signers,
+        }))
+    }
+
+    /// Puts back the binaries from before the last update and restarts.
+    async fn restore_external(&self, software: Software) -> Result<Response, InstallError> {
+        let target = self.locate(software).await?;
+        let previous = external::work_dir(&self.config, software).join("previous");
+        if !previous.join("VERSION").is_file() {
+            return Err(InstallError::new(
+                "not_installed",
+                "there is no earlier version to go back to",
+            ));
+        }
+        let allowed = external::programs(software, &target);
+        for name in &allowed {
+            let kept = previous.join(name);
+            if kept.is_file() {
+                self.place(&kept, &target.dir().join(name), &target).await?;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&previous);
+        tracing::info!(software = software.name(), exe = %target.exe.display(), "external program restored");
+        self.restart_units(&target.units).await?;
+        Ok(Response::External(external::External {
+            exe: Some(target.exe),
+            units: target.units,
+            ..external::External::default()
+        }))
+    }
+
+    async fn locate(&self, software: Software) -> Result<Target, InstallError> {
+        let config = self.config.clone();
+        blocking_value(move || external::locate(&config, software)).await
+    }
+
+    /// Replaces one program as the account that owns it.
+    async fn place(&self, source: &Path, dest: &Path, target: &Target) -> Result<(), InstallError> {
+        let bytes = tokio::fs::read(source)
+            .await
+            .map_err(install::io_error("reading the new version"))?;
+        let _guard = self.write_lock.lock().await;
+        match self.as_account(Some(target.owner)) {
+            Ok(Some(command)) => run_file_command(command, "replace-program", dest, Some(&bytes))
+                .await
+                .map(drop)
+                .map_err(|e| InstallError::new("write_failed", e)),
+            Ok(None) => {
+                let dest = dest.to_owned();
+                blocking_value(move || {
+                    write_atomically(&dest, &bytes)
+                        .map_err(|e| InstallError::new("write_failed", e.to_string()))
+                })
+                .await
+            }
+            Err(Response::Error { message, .. }) => Err(InstallError::new("not_allowed", message)),
+            Err(_) => Err(InstallError::new("write_failed", "cannot switch accounts")),
+        }
+    }
+
+    async fn restart_units(&self, units: &[String]) -> Result<(), InstallError> {
+        for unit in units {
+            install::run(
+                &self.config.install.commands.systemctl,
+                &["restart", "--no-block", unit],
+                "restarting the service",
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// The configuration files the helper manages and those of running nodes.
@@ -491,6 +689,26 @@ async fn blocking(
     })
 }
 
+async fn blocking_value<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, InstallError> + Send + 'static,
+) -> Result<T, InstallError> {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| {
+        Err(InstallError::new(
+            "interrupted",
+            "the installation step was interrupted",
+        ))
+    })
+}
+
+/// What `UpdateExternal` asks for.
+struct ExternalUpdate {
+    software: Software,
+    version: String,
+    min_signatures: u8,
+    toolchain: Option<String>,
+    from: Option<String>,
+}
+
 /// Binds the socket and makes it usable only by the owner and `group`.
 pub fn bind(socket: &Path, gid: Option<u32>) -> std::io::Result<UnixListener> {
     use std::os::unix::fs::PermissionsExt;
@@ -743,6 +961,7 @@ mod tests {
             .unwrap();
             std::fs::set_permissions(&systemctl, std::fs::Permissions::from_mode(0o755)).unwrap();
             let mut config = config(root);
+            config.proc_dir = root.join("proc");
             config.electrs_conf = Some(root.join("etc-electrs/config.toml"));
             config.bitcoin_conf = Some(root.join("etc-bitcoin/bitcoin.conf"));
             config.install = InstallConfig {
@@ -1021,6 +1240,158 @@ mod tests {
             )
             .await;
             assert_eq!(error_code(&response), "invalid_path");
+        }
+
+        /// A fake `/proc` with one process started from `exe`.
+        fn fake_process(proc_dir: &Path, pid: u32, exe: &Path, ns: &str, cgroup: &str) {
+            use std::os::unix::fs::symlink;
+            let dir = proc_dir.join(pid.to_string());
+            std::fs::create_dir_all(dir.join("ns")).unwrap();
+            symlink(exe, dir.join("exe")).unwrap();
+            symlink(ns, dir.join("ns/mnt")).unwrap();
+            std::fs::write(dir.join("cgroup"), cgroup).unwrap();
+        }
+
+        #[tokio::test]
+        #[allow(
+            clippy::too_many_lines,
+            reason = "one walk through update and rollback"
+        )]
+        async fn updates_a_node_it_did_not_install_and_goes_back() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let builder = TestSigner::new("builder");
+            let stranger = TestSigner::new("stranger");
+            let socket = start_install(root, &[&builder], 1);
+            let proc_dir = root.join("proc");
+            let info = Request::ExternalInfo {
+                software: Software::Bitcoin,
+            };
+            let response = call(&socket, &info).await.unwrap();
+            assert!(
+                matches!(&response, Response::External(e) if e.problem.as_deref() == Some("not_running")),
+                "{response:?}"
+            );
+
+            let bin = root.join("node/bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            std::fs::write(bin.join("bitcoind"), "old bitcoind").unwrap();
+            std::fs::write(bin.join("bitcoin-cli"), "old cli").unwrap();
+            std::fs::set_permissions(bin.join("bitcoind"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+            std::fs::create_dir_all(proc_dir.join("self/ns")).unwrap();
+            std::os::unix::fs::symlink("mnt:[1]", proc_dir.join("self/ns/mnt")).unwrap();
+            fake_process(
+                &proc_dir,
+                100,
+                &bin.join("bitcoind"),
+                "mnt:[1]",
+                "0::/system.slice/bitcoind.service\n",
+            );
+            // The same program in a container is somebody else's.
+            fake_process(
+                &proc_dir,
+                200,
+                Path::new("/usr/bin/bitcoind"),
+                "mnt:[2]",
+                "0::/\n",
+            );
+            // Mirian's own node is not this one.
+            fake_process(
+                &proc_dir,
+                250,
+                &root.join("opt/bitcoin-1.0/bin/bitcoind"),
+                "mnt:[1]",
+                "0::/system.slice/bitcoind.service\n",
+            );
+            let response = call(&socket, &info).await.unwrap();
+            let Response::External(found) = response else {
+                panic!("{response:?}");
+            };
+            assert_eq!(found.problem, None);
+            assert_eq!(found.exe.as_deref(), Some(bin.join("bitcoind").as_path()));
+            assert_eq!(found.units, ["bitcoind.service"]);
+
+            let update = Request::UpdateExternal {
+                software: Software::Bitcoin,
+                version: "99.0.0".into(),
+                min_signatures: 1,
+                toolchain: None,
+                from: Some("28.1".into()),
+            };
+            bitcoin_release(
+                &root.join("downloads"),
+                "99.0.0",
+                b"new bitcoind",
+                &[&stranger],
+            );
+            let (response, _) = send(&socket, update.clone()).await;
+            assert_eq!(error_code(&response), "not_enough_signatures");
+            assert_eq!(
+                std::fs::read_to_string(bin.join("bitcoind")).unwrap(),
+                "old bitcoind"
+            );
+
+            bitcoin_release(
+                &root.join("downloads"),
+                "99.0.0",
+                b"new bitcoind",
+                &[&builder],
+            );
+            let (response, progress) = send(&socket, update).await;
+            let Response::External(updated) = response else {
+                panic!("{response:?} {progress:?}");
+            };
+            assert_eq!(updated.previous.as_deref(), Some("28.1"));
+            assert_eq!(updated.signers.len(), 1);
+            assert_eq!(
+                std::fs::read_to_string(bin.join("bitcoind")).unwrap(),
+                "new bitcoind"
+            );
+            assert!(
+                std::fs::read_to_string(bin.join("bitcoin-cli"))
+                    .unwrap()
+                    .contains("echo cli")
+            );
+            let mode = std::fs::metadata(bin.join("bitcoind"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o755);
+            let log = std::fs::read_to_string(root.join("systemctl.log")).unwrap();
+            assert!(log.contains("restart --no-block bitcoind.service"), "{log}");
+            // Mirian's own installation stays untouched.
+            assert!(!root.join("opt/bitcoin").exists());
+
+            let response = call(&socket, &info).await.unwrap();
+            assert!(
+                matches!(&response, Response::External(e) if e.previous.as_deref() == Some("28.1")),
+                "{response:?}"
+            );
+            let restore = Request::RestoreExternal {
+                software: Software::Bitcoin,
+            };
+            let response = call(&socket, &restore).await.unwrap();
+            assert!(matches!(response, Response::External(_)), "{response:?}");
+            assert_eq!(
+                std::fs::read_to_string(bin.join("bitcoind")).unwrap(),
+                "old bitcoind"
+            );
+            assert_eq!(
+                std::fs::read_to_string(bin.join("bitcoin-cli")).unwrap(),
+                "old cli"
+            );
+            let (response, _) = send(&socket, restore).await;
+            assert_eq!(error_code(&response), "not_installed");
+
+            // Two different binaries running: the helper does not guess.
+            fake_process(&proc_dir, 300, &root.join("bitcoind"), "mnt:[1]", "0::/\n");
+            std::fs::write(root.join("bitcoind"), "x").unwrap();
+            let response = call(&socket, &info).await.unwrap();
+            assert!(
+                matches!(&response, Response::External(e) if e.problem.as_deref() == Some("ambiguous")),
+                "{response:?}"
+            );
         }
 
         #[tokio::test]

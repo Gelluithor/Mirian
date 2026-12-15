@@ -147,6 +147,9 @@ pub struct Commands {
     pub apt_get: PathBuf,
     pub dnf: PathBuf,
     pub systemd_run: PathBuf,
+    /// Asked whether a program belongs to a package (skipped when missing).
+    pub dpkg_query: PathBuf,
+    pub rpm: PathBuf,
 }
 
 impl Default for Commands {
@@ -159,6 +162,8 @@ impl Default for Commands {
             apt_get: PathBuf::from("/usr/bin/apt-get"),
             dnf: PathBuf::from("/usr/bin/dnf"),
             systemd_run: PathBuf::from("/usr/bin/systemd-run"),
+            dpkg_query: PathBuf::from("/usr/bin/dpkg-query"),
+            rpm: PathBuf::from("/usr/bin/rpm"),
         }
     }
 }

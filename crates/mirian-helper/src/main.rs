@@ -27,7 +27,13 @@ enum Action {
     /// Prints a configuration file.
     #[command(hide = true)]
     ReadConfig { path: PathBuf },
+    /// Replaces a program with the verified one on standard input.
+    #[command(hide = true)]
+    ReplaceProgram { path: PathBuf },
 }
+
+/// Larger than any Bitcoin Core or electrs binary.
+const MAX_PROGRAM_BYTES: u64 = 512 * 1024 * 1024;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -103,6 +109,17 @@ fn file_action(action: Action) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             if content.len() > MAX_CONFIG_BYTES {
                 return Err("the file is larger than 64 KiB".to_owned());
+            }
+            write_atomically(&path, &content).map_err(|e| e.to_string())
+        }
+        Action::ReplaceProgram { path } => {
+            let mut content = Vec::new();
+            std::io::stdin()
+                .take(MAX_PROGRAM_BYTES + 1)
+                .read_to_end(&mut content)
+                .map_err(|e| e.to_string())?;
+            if content.len() as u64 > MAX_PROGRAM_BYTES {
+                return Err("the program is too large".to_owned());
             }
             write_atomically(&path, &content).map_err(|e| e.to_string())
         }

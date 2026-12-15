@@ -20,7 +20,7 @@ use crate::config::{Accounts, HelperConfig, InstallConfig, gid_of, uid_of};
 use crate::files::write_atomically;
 use crate::protocol::{Installed, Progress, Response, Software};
 use crate::units;
-use crate::verify::{self, Keyring, VerifyError};
+use crate::verify::{self, Keyring, Signer, VerifyError};
 
 /// Accounts the installed services run as.
 pub const BITCOIN_USER: &str = "bitcoin";
@@ -517,13 +517,21 @@ pub(crate) fn keyring(
     }
 }
 
-/// Verifies and installs Bitcoin Core `version` from the panel's downloads.
-pub fn install_bitcoin(
+/// A Bitcoin Core release that passed the signature and checksum checks, in
+/// the helper's staging area.
+pub(crate) struct VerifiedBitcoin {
+    pub stage: PathBuf,
+    pub archive: PathBuf,
+    pub signers: Vec<Signer>,
+}
+
+/// Copies Bitcoin Core `version` from the panel's downloads and verifies it.
+pub(crate) fn verify_bitcoin(
     config: &InstallConfig,
     version: &str,
     min_signatures: u8,
     reporter: &Reporter,
-) -> Result<Response, InstallError> {
+) -> Result<VerifiedBitcoin, InstallError> {
     check_version(version, 2..=3)?;
     let archive_name = bitcoin_archive(version)?;
     let source = config.downloads.join(format!("bitcoin-core-{version}"));
@@ -547,6 +555,25 @@ pub fn install_bitcoin(
         signers = signers.len(),
         "Bitcoin Core release verified"
     );
+    Ok(VerifiedBitcoin {
+        archive: stage.join(&archive_name),
+        stage,
+        signers,
+    })
+}
+
+/// Verifies and installs Bitcoin Core `version` from the panel's downloads.
+pub fn install_bitcoin(
+    config: &InstallConfig,
+    version: &str,
+    min_signatures: u8,
+    reporter: &Reporter,
+) -> Result<Response, InstallError> {
+    let VerifiedBitcoin {
+        stage,
+        archive: archive_path,
+        signers,
+    } = verify_bitcoin(config, version, min_signatures, reporter)?;
 
     reporter.report("extract", 0, 0, None);
     fs::create_dir_all(&config.prefix).map_err(io_error("creating the install prefix"))?;
@@ -555,7 +582,7 @@ pub fn install_bitcoin(
     let _ = fs::remove_dir_all(&fresh);
     let inner = format!("bitcoin-{version}/bin");
     archive::extract_files(
-        &stage.join(&archive_name),
+        &archive_path,
         &[
             (&format!("{inner}/bitcoind"), fresh.join("bin/bitcoind")),
             (
@@ -849,13 +876,32 @@ fn place_electrs(config: &InstallConfig, version: &str, built: &Path) -> Result<
 }
 
 /// Builds electrs `version` from crates.io with the toolchain installed by
-/// [`install_toolchain`], as the unprivileged `electrs` account.
+/// [`install_toolchain`], as the unprivileged `electrs` account, and installs it.
 pub async fn build_electrs(
     config: &InstallConfig,
     version: &str,
     toolchain: &str,
     reporter: &Reporter,
 ) -> Result<Response, InstallError> {
+    let build = compile_electrs(config, version, toolchain, reporter).await?;
+    reporter.report("install", 0, 0, None);
+    place_electrs(config, version, &build.join("out/bin/electrs"))?;
+    let _ = fs::remove_dir_all(&build);
+    Ok(Response::Installed {
+        path: config.prefix.join("electrs"),
+        version: version.to_owned(),
+        signers: Vec::new(),
+    })
+}
+
+/// Builds electrs `version` and returns its build directory; the binary is
+/// `out/bin/electrs` inside it.
+pub(crate) async fn compile_electrs(
+    config: &InstallConfig,
+    version: &str,
+    toolchain: &str,
+    reporter: &Reporter,
+) -> Result<PathBuf, InstallError> {
     check_version(version, 3..=3)?;
     check_version(toolchain, 3..=3)?;
     let rust = config
@@ -948,15 +994,7 @@ pub async fn build_electrs(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     run_cargo(&mut command, reporter).await?;
-
-    reporter.report("install", 0, 0, None);
-    place_electrs(config, version, &out.join("bin/electrs"))?;
-    let _ = fs::remove_dir_all(&build);
-    Ok(Response::Installed {
-        path: config.prefix.join("electrs"),
-        version: version.to_owned(),
-        signers: Vec::new(),
-    })
+    Ok(build)
 }
 
 #[cfg(test)]

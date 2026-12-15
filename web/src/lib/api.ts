@@ -554,6 +554,17 @@ export interface ProgramUpdate {
 	managed: { current: string | null; versions: string[] } | null;
 	latest: string | null;
 	update_available: boolean;
+	/** A program Mirian did not install: where it runs and whether it can be updated. */
+	external?: ExternalProgram;
+}
+
+export interface ExternalProgram {
+	exe?: string;
+	units: string[];
+	/** Why the panel cannot update it, like `packaged` or `not_running`. */
+	problem?: string;
+	/** The version kept from before the last update. */
+	previous?: string;
 }
 
 export interface UpdatesView {

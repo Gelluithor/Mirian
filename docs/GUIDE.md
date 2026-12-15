@@ -98,8 +98,17 @@ installed the program, *Update to …* downloads the release and checks it exact
 installation (SHA256SUMS signed by at least three pinned builder keys; electrs rebuilt
 from source with a verified toolchain), switches to it and restarts the service. The
 previous version stays installed: *Return to …* switches back and restarts. Both need the
-password again and appear in the audit log. A program that Mirian did not install is
-only reported, never touched.
+password again and appear in the audit log.
+
+A Bitcoin Core or electrs that you installed yourself is updated where it runs. The
+helper finds the binary of the running `bitcoind` or `electrs`, verifies the new release
+the same way, keeps the current binaries for *Return to …*, replaces them (Bitcoin Core
+also replaces `bitcoin-cli` and the other tools next to it) and restarts the systemd
+service that runs the program. If the program does not run as a service, restart it
+yourself. A binary owned by an account is replaced as that account. A binary owned by
+root is replaced only when nobody else may write to its folder or any folder above it.
+The panel refuses a program from a package (apt, dnf, snap, nix) or from a container,
+because those have their own way to update.
 
 Mirian itself is updated under Settings → Mirian. The panel checks GitHub for the newest
 release (every few hours, or with *Check now*), downloads the file that fits the way you
