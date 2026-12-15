@@ -2,6 +2,7 @@
 
 How to use Mirian once it is installed. For installation, see the [README](../README.md#install).
 
+- [Mirian OS](#mirian-os)
 - [First sign-in](#first-sign-in)
 - [Install a node](#install-a-node)
 - [Alerts](#alerts)
@@ -13,6 +14,41 @@ How to use Mirian once it is installed. For installation, see the [README](../RE
 - [Command-line options](#command-line-options)
 - [Run from source](#run-from-source)
 - [Try it with a regtest node](#try-it-with-a-regtest-node)
+
+## Mirian OS
+
+Mirian OS is a ready system for an empty machine. Each release has two images:
+
+| Image | For |
+| --- | --- |
+| `mirian-<version>-pc-amd64.img.xz` | 64-bit PCs and mini PCs (Intel or AMD, BIOS or UEFI); Debian 13 |
+| `mirian-<version>-rpi-arm64.img.xz` | Raspberry Pi 4 and 5; Raspberry Pi OS Lite (Debian 13) |
+
+Each one is the official base system with Mirian, mDNS (`mirian.local`) and nothing
+else. The base image is checked against a pinned hash when the image is built. The
+images are listed in the release's `SHA256SUMS`, which is signed with Mirian's release
+key (see the README).
+
+1. **Write the image** with [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
+   (*Choose OS → Use custom*) or [balenaEtcher](https://etcher.balena.io/). For a node,
+   use an SSD of at least 1 TB. For the Raspberry Pi, Imager can also set a user, Wi-Fi
+   and SSH. Do that, because the image itself has no user for the Raspberry Pi.
+2. **Start the machine** connected to your network with a cable (or with the Wi-Fi from
+   Imager). The first start takes a minute or two: the system grows to the whole disk and
+   creates its own keys and certificate.
+3. **Open `https://mirian.local:8443`.** If `mirian.local` does not resolve, look up
+   the address in your router, or read it on the machine's screen. The browser warns
+   about the self-signed certificate once.
+4. **Enter the setup code.** The screen shows it below the address. On a Raspberry Pi
+   without a screen, put the SD card into another computer: the file
+   `mirian-setup-code.txt` on its boot partition holds the code. The code disappears
+   from both places once the account exists.
+5. **Install the node** with the wizard ([Install a node](#install-a-node)).
+
+On the PC image the administrator account is `admin`. It has no password until you
+choose one at the first login on the machine's screen (SSH accepts it only after that).
+Mirian itself updates from the panel. The system updates like any Debian:
+`sudo apt update && sudo apt upgrade`.
 
 ## First sign-in
 

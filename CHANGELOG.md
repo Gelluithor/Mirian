@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Mirian OS: ready disk images for 64-bit PCs (Debian 13) and the Raspberry Pi
+  4 and 5 (Raspberry Pi OS Lite) with Mirian installed. After the first start the
+  panel is on `https://mirian.local:8443`, and the setup code is shown on the
+  screen (on a Raspberry Pi also on the boot partition). The base images are
+  checked against pinned hashes. Each release tests the images: the PC image
+  boots in QEMU and must accept the setup code it shows, and the Raspberry Pi
+  image boots as a container.
+
 ## [0.2.1] - 2026-12-16
 
 ### Fixed

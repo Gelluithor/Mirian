@@ -80,8 +80,60 @@ jobs:
             dist/*.deb
             dist/*.rpm
 
-  release:
+  # Mirian OS: the packages above in a ready system, booted and checked before
+  # the release is published.
+  image:
     needs: build
+    strategy:
+      matrix:
+        include:
+          - target: pc
+            arch: amd64
+            rust: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: rpi
+            arch: arm64
+            rust: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-${{ matrix.rust }}
+          path: dist
+      - name: Tools
+        env:
+          TARGET: ${{ matrix.target }}
+        run: packaging/image/ci-tools.sh "$TARGET"
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          sudo packaging/image/build.sh "$TARGET" dist/mirian_*_"${ARCH}".deb \
+            "images/mirian-${VERSION}-${TARGET}-${ARCH}.img.xz"
+      - name: Boot and check
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$TARGET" = pc ]; then
+            packaging/image/test-pc.sh images/*.img.xz
+          else
+            sudo packaging/image/test-rpi.sh images/*.img.xz
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.target }}
+          path: images/*.img.xz
+          compression-level: 0
+
+  release:
+    needs: [build, image]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -96,9 +148,14 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          path: dist
+          merge-multiple: true
       - name: Checksums
         working-directory: dist
-        run: sha256sum *.tar.gz *.deb *.rpm > SHA256SUMS && cat SHA256SUMS
+        run: sha256sum *.tar.gz *.deb *.rpm *.img.xz > SHA256SUMS && cat SHA256SUMS
       # The panel installs an update only with this signature, checked against
       # the key in crates/mirian-helper/keys/mirian-release.asc.
       - name: Sign the checksums
@@ -120,6 +177,7 @@ jobs:
             dist/*.tar.gz
             dist/*.deb
             dist/*.rpm
+            dist/*.img.xz
       - name: Release notes from CHANGELOG
         env:
           VERSION: ${{ github.ref_name }}
@@ -138,6 +196,7 @@ jobs:
             dist/*.tar.gz
             dist/*.deb
             dist/*.rpm
+            dist/*.img.xz
             dist/SHA256SUMS
             dist/SHA256SUMS.asc
             packaging/install.sh
