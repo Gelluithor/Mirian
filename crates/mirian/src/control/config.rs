@@ -548,14 +548,17 @@ mod tests {
         );
         // A node of its own: the file of the running bitcoind, named explicitly.
         assert_eq!(
-            located(Some("/mnt/btc-node/bitcoin.conf"), &[real.clone()]),
+            located(
+                Some("/mnt/btc-node/bitcoin.conf"),
+                std::slice::from_ref(&real)
+            ),
             Some((real.clone(), Some(real.clone())))
         );
         // Stopped, or another file: the helper cannot vouch for it.
         assert_eq!(located(Some("/mnt/btc-node/bitcoin.conf"), &[]), None);
         // electrs without a file in the settings: the running one, else the helper's.
         assert_eq!(
-            located(None, &[real.clone()]),
+            located(None, std::slice::from_ref(&real)),
             Some((real.clone(), Some(real)))
         );
         assert_eq!(located(None, &[]), Some((configured, None)));
