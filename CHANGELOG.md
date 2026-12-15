@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- *Confirm* in the password sheet did nothing on pages with more than one card
+  that asks for it (Bitcoin Core, electrs, settings): the button submitted the
+  form of another, closed sheet. This blocked updates, restarts and saving the
+  configuration whenever the password had to be confirmed again.
+- electrs for a node Mirian did not install is built as its own
+  `mirian-build` account, never as the account that may own that node's data.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

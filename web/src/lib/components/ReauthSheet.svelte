@@ -13,6 +13,10 @@
 	let password = $state('');
 	let error = $state<string | null>(null);
 	let busy = $state(false);
+	// Several sheets can be on one page (each card has its own): the submit
+	// button must point at this sheet's form, not the first one in the document.
+	const uid = $props.id();
+	const formId = `reauth-${uid}`;
 
 	async function confirm(event: SubmitEvent) {
 		event.preventDefault();
@@ -39,7 +43,7 @@
 </script>
 
 <Sheet bind:open title={t('reauth.title')}>
-	<form id="reauth-form" class="form" onsubmit={confirm}>
+	<form id={formId} class="form" onsubmit={confirm}>
 		<p class="callout secondary">{t('reauth.body')}</p>
 		<TextField
 			label={t('setup.password')}
@@ -52,7 +56,7 @@
 	</form>
 	{#snippet actions()}
 		<Button variant="plain" onclick={cancel}>{t('common.cancel')}</Button>
-		<Button type="submit" form="reauth-form" loading={busy} disabled={!password}>
+		<Button type="submit" form={formId} loading={busy} disabled={!password}>
 			{t('reauth.confirm')}
 		</Button>
 	{/snippet}

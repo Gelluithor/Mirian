@@ -25,6 +25,9 @@ use crate::verify::{self, Keyring, Signer, VerifyError};
 /// Accounts the installed services run as.
 pub const BITCOIN_USER: &str = "bitcoin";
 pub const ELECTRS_USER: &str = "electrs";
+/// Builds electrs for a node Mirian did not install, so code from crates.io
+/// never runs as the account that owns that node.
+pub const BUILD_USER: &str = "mirian-build";
 
 /// Directories inside the chosen base directory.
 pub const BITCOIN_SUBDIR: &str = "bitcoin";
@@ -855,7 +858,6 @@ async fn install_build_tools(
         );
         run(&program, args, "installing build tools").await?;
     }
-    ensure_account(config, ELECTRS_USER).await?;
     Ok(())
 }
 
@@ -883,7 +885,7 @@ pub async fn build_electrs(
     toolchain: &str,
     reporter: &Reporter,
 ) -> Result<Response, InstallError> {
-    let build = compile_electrs(config, version, toolchain, reporter).await?;
+    let build = compile_electrs(config, version, toolchain, ELECTRS_USER, reporter).await?;
     reporter.report("install", 0, 0, None);
     place_electrs(config, version, &build.join("out/bin/electrs"))?;
     let _ = fs::remove_dir_all(&build);
@@ -894,12 +896,13 @@ pub async fn build_electrs(
     })
 }
 
-/// Builds electrs `version` and returns its build directory; the binary is
-/// `out/bin/electrs` inside it.
+/// Builds electrs `version` as the unprivileged account `builder` and returns
+/// its build directory; the binary is `out/bin/electrs` inside it.
 pub(crate) async fn compile_electrs(
     config: &InstallConfig,
     version: &str,
     toolchain: &str,
+    builder: &str,
     reporter: &Reporter,
 ) -> Result<PathBuf, InstallError> {
     check_version(version, 3..=3)?;
@@ -918,6 +921,7 @@ pub(crate) async fn compile_electrs(
 
     if config.accounts == Accounts::System {
         install_build_tools(config, reporter).await?;
+        ensure_account(config, builder).await?;
     }
 
     let build = config
@@ -927,13 +931,7 @@ pub(crate) async fn compile_electrs(
     if build.exists() {
         fs::remove_dir_all(&build).map_err(io_error("clearing the build directory"))?;
     }
-    make_dir(
-        config,
-        &build,
-        Some(ELECTRS_USER),
-        Some(ELECTRS_USER),
-        0o750,
-    )?;
+    make_dir(config, &build, Some(builder), Some(builder), 0o750)?;
     fs::set_permissions(
         config.work_dir.join("build"),
         fs::Permissions::from_mode(0o755),
@@ -966,9 +964,9 @@ pub(crate) async fn compile_electrs(
             command
                 .args([
                     "--reuid",
-                    ELECTRS_USER,
+                    builder,
                     "--regid",
-                    ELECTRS_USER,
+                    builder,
                     "--init-groups",
                     "--",
                 ])

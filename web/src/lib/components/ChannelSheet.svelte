@@ -30,6 +30,8 @@
 		channel: AlertChannel | null;
 		onsaved: () => void;
 	} = $props();
+	const uid = $props.id();
+	const formId = `channel-${uid}`;
 
 	let kind = $state<ChannelKind>('ntfy');
 	let name = $state('');
@@ -157,7 +159,7 @@
 </script>
 
 <Sheet bind:open title={channel ? t('alerts.channel.edit') : t('alerts.channel.add')} wide>
-	<form id="channel-form" class="form" onsubmit={save}>
+	<form id={formId} class="form" onsubmit={save}>
 		{#if !channel}
 			<SegmentedControl options={kinds} bind:value={kind} label={t('alerts.channel.kind')} />
 		{/if}
@@ -274,7 +276,7 @@
 			</Button>
 		{/if}
 		<Button variant="plain" onclick={() => (open = false)}>{t('common.cancel')}</Button>
-		<Button type="submit" form="channel-form" loading={saving}>{t('alerts.channel.save')}</Button>
+		<Button type="submit" form={formId} loading={saving}>{t('alerts.channel.save')}</Button>
 	{/snippet}
 </Sheet>
 
