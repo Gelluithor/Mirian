@@ -1,7 +1,6 @@
 <script lang="ts">
 	import Download from '@lucide/svelte/icons/download';
 	import Globe from '@lucide/svelte/icons/globe';
-	import Info from '@lucide/svelte/icons/info';
 	import KeyRound from '@lucide/svelte/icons/key-round';
 	import Languages from '@lucide/svelte/icons/languages';
 	import ListChecks from '@lucide/svelte/icons/list-checks';
@@ -20,6 +19,7 @@
 	import Button from '#lib/components/Button.svelte';
 	import ListRow from '#lib/components/ListRow.svelte';
 	import ListSection from '#lib/components/ListSection.svelte';
+	import MirianUpdateCard from '#lib/components/MirianUpdateCard.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ReauthSheet from '#lib/components/ReauthSheet.svelte';
 	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
@@ -222,18 +222,9 @@
 		{/if}
 	</ListSection>
 
+	<div class="card-slot"><MirianUpdateCard /></div>
+
 	<ListSection header={t('settings.about')}>
-		<ListRow label={t('settings.version')} icon={Info}>
-			{#snippet trailing()}
-				{#if health}
-					<span class="body secondary numeric">{health.version}</span>
-				{:else if unreachable}
-					<span class="body secondary">–</span>
-				{:else}
-					<span class="skeleton-slot"><Skeleton /></span>
-				{/if}
-			{/snippet}
-		</ListRow>
 		<ListRow label={t('settings.server')} icon={Server}>
 			{#snippet trailing()}
 				{#if health}
@@ -274,6 +265,10 @@
 <style>
 	.groups {
 		max-width: 720px;
+	}
+
+	.card-slot {
+		margin-bottom: var(--space-4);
 	}
 
 	.status-ok {

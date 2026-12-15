@@ -624,6 +624,22 @@ export const en = {
 	'install.progress.restart_bitcoin': 'Restart Bitcoin Core',
 	'install.progress.restart_electrs': 'Restart electrs',
 
+	'mirianUpdate.title': 'Mirian',
+	'mirianUpdate.note':
+		'Before anything is installed, the download is checked against Mirian’s release signing key. The panel then restarts and is back in about a minute.',
+	'mirianUpdate.noHelper':
+		'The panel updates itself through mirian-helper, which does not answer. Run the install command on the server again to update.',
+	'mirianUpdate.whatsNew': 'What’s new',
+	'mirianUpdate.stage.download': 'Downloading…',
+	'mirianUpdate.stage.copy': 'Preparing…',
+	'mirianUpdate.stage.verify': 'Checking the signature…',
+	'mirianUpdate.stage.install': 'Installing…',
+	'mirianUpdate.restarting': 'Mirian {version} is installed. The panel is restarting…',
+	'mirianUpdate.done': 'Mirian was updated to {version}.',
+	'mirianUpdate.slow':
+		'The panel has not come back yet. If it stays away, check “systemctl status mirian” on the server.',
+	'error.no_update': 'This is not the newest release. Check for updates again.',
+	'error.update_running': 'An update of Mirian is already running.',
 	'updates.title': 'Version',
 	'updates.installed': 'Installed',
 	'updates.latest': 'Latest release',
@@ -1490,6 +1506,22 @@ export const cs: Messages = {
 	'install.progress.restart_bitcoin': 'Restart Bitcoin Core',
 	'install.progress.restart_electrs': 'Restart electrs',
 
+	'mirianUpdate.title': 'Mirian',
+	'mirianUpdate.note':
+		'Než se cokoli nainstaluje, stažený soubor se ověří podpisovým klíčem vydání Mirianu. Panel se pak restartuje a zhruba do minuty je zpátky.',
+	'mirianUpdate.noHelper':
+		'Panel se aktualizuje přes mirian-helper, který neodpovídá. Pro aktualizaci spusť na serveru znovu instalační příkaz.',
+	'mirianUpdate.whatsNew': 'Co je nového',
+	'mirianUpdate.stage.download': 'Stahuje se…',
+	'mirianUpdate.stage.copy': 'Připravuje se…',
+	'mirianUpdate.stage.verify': 'Ověřuje se podpis…',
+	'mirianUpdate.stage.install': 'Instaluje se…',
+	'mirianUpdate.restarting': 'Mirian {version} je nainstalovaný. Panel se restartuje…',
+	'mirianUpdate.done': 'Mirian je aktualizovaný na verzi {version}.',
+	'mirianUpdate.slow':
+		'Panel se zatím nevrátil. Pokud to trvá dlouho, zkontroluj na serveru „systemctl status mirian“.',
+	'error.no_update': 'Tohle není nejnovější vydání. Zkontroluj aktualizace znovu.',
+	'error.update_running': 'Aktualizace Mirianu už probíhá.',
 	'updates.title': 'Verze',
 	'updates.installed': 'Nainstalovaná',
 	'updates.latest': 'Nejnovější vydání',

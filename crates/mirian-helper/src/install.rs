@@ -42,7 +42,7 @@ pub struct InstallError {
 }
 
 impl InstallError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -62,7 +62,7 @@ impl From<VerifyError> for InstallError {
             VerifyError::HashMismatch { .. } => "hash_mismatch",
             VerifyError::NotListed(_) | VerifyError::MalformedSums(_) => "bad_checksums",
             VerifyError::Io { .. } => "missing_download",
-            VerifyError::EmptyKeyring | VerifyError::WrongRustKey => "keyring",
+            VerifyError::EmptyKeyring | VerifyError::WrongKey => "keyring",
         };
         Self::new(code, e.to_string())
     }
@@ -74,7 +74,7 @@ impl From<ArchiveError> for InstallError {
     }
 }
 
-fn io_error(what: &str) -> impl Fn(io::Error) -> InstallError + '_ {
+pub(crate) fn io_error(what: &str) -> impl Fn(io::Error) -> InstallError + '_ {
     move |e| InstallError::new("io", format!("{what}: {e}"))
 }
 
@@ -102,7 +102,7 @@ impl Reporter {
 }
 
 /// `x86_64` or `aarch64`, as release file names spell the machine.
-fn machine() -> Result<&'static str, InstallError> {
+pub(crate) fn machine() -> Result<&'static str, InstallError> {
     match std::env::consts::ARCH {
         arch @ ("x86_64" | "aarch64") => Ok(arch),
         other => Err(InstallError::new(
@@ -128,7 +128,7 @@ pub fn rust_archive(component: &str, version: &str) -> Result<String, InstallErr
 }
 
 /// `major.minor` or `major.minor.patch`, digits only.
-fn check_version(
+pub(crate) fn check_version(
     version: &str,
     parts: std::ops::RangeInclusive<usize>,
 ) -> Result<(), InstallError> {
@@ -241,7 +241,7 @@ pub fn check_base_dir(path: &Path, install: &InstallConfig) -> Result<(), Instal
 }
 
 /// Runs a command to completion; fails with the tail of its output.
-async fn run(program: &Path, args: &[&str], what: &str) -> Result<(), InstallError> {
+pub(crate) async fn run(program: &Path, args: &[&str], what: &str) -> Result<(), InstallError> {
     let output = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -361,7 +361,11 @@ fn missing_account(name: &str) -> InstallError {
 }
 
 /// Copies `from` to `to` (a fresh file), reporting progress for big files.
-fn copy_with_progress(from: &Path, to: &Path, reporter: &Reporter) -> Result<(), InstallError> {
+pub(crate) fn copy_with_progress(
+    from: &Path,
+    to: &Path,
+    reporter: &Reporter,
+) -> Result<(), InstallError> {
     let missing =
         |e: io::Error| InstallError::new("missing_download", format!("{}: {e}", from.display()));
     let mut source = fs::File::open(from).map_err(missing)?;
@@ -390,7 +394,7 @@ fn copy_with_progress(from: &Path, to: &Path, reporter: &Reporter) -> Result<(),
 }
 
 /// A fresh, root-only staging directory.
-fn staging(config: &InstallConfig, name: &str) -> Result<PathBuf, InstallError> {
+pub(crate) fn staging(config: &InstallConfig, name: &str) -> Result<PathBuf, InstallError> {
     let dir = config.work_dir.join("staging").join(name);
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(io_error("clearing the staging area"))?;
@@ -436,7 +440,7 @@ fn activate_dir(
 }
 
 /// Compares release versions number by number.
-fn version_key(version: &str) -> Vec<u32> {
+pub(crate) fn version_key(version: &str) -> Vec<u32> {
     version.split('.').map(|n| n.parse().unwrap_or(0)).collect()
 }
 
@@ -500,7 +504,7 @@ fn replace_dir(new: &Path, target: &Path) -> Result<(), InstallError> {
     fs::rename(new, target).map_err(io_error("moving into place"))
 }
 
-fn keyring(
+pub(crate) fn keyring(
     path: Option<&Path>,
     bundled: fn() -> Result<Keyring, VerifyError>,
 ) -> Result<Keyring, InstallError> {

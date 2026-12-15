@@ -20,6 +20,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(crate::install::updates::router())
         .merge(crate::alerts::handlers::router())
         .merge(crate::remote::router())
+        .merge(crate::upgrade::router())
         .fallback(not_found)
         .layer(axum::middleware::from_fn_with_state(
             state,

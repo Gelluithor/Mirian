@@ -150,6 +150,12 @@ pub enum Request {
     /// Makes an installed version the one the services run (to roll back an
     /// update). The panel restarts the service afterwards.
     Activate { software: Software, version: String },
+    /// Names the release file the panel must download to update Mirian to
+    /// `version` (it depends on how Mirian was installed).
+    MirianArtifact { version: String },
+    /// Verifies Mirian `version` from the panel's downloads, installs it and
+    /// restarts both services.
+    UpgradeMirian { version: String },
     /// Reports Tailscale and the Tor onion services.
     RemoteStatus,
     /// Serves the panel in the tailnet with `tailscale serve`, or stops it.
@@ -199,6 +205,11 @@ pub enum Response {
     Remote {
         tailscale: TailscaleState,
         tor: TorState,
+    },
+    Artifact {
+        name: String,
+        /// `archive`, `deb` or `rpm`.
+        install: String,
     },
     Done,
     Error {

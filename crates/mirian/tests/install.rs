@@ -95,6 +95,9 @@ impl Setup {
                 accounts: Accounts::Current,
                 bitcoin_keys: Some(keys.clone()),
                 rust_keys: Some(keys),
+                mirian_keys: None,
+                polkit_dir: root.join("polkit"),
+                mirian_bin_dir: Some(root.join("bin")),
                 commands: Commands {
                     systemctl,
                     ..Commands::default()
@@ -128,6 +131,7 @@ impl Setup {
             rust: dist.clone(),
             chain_size: None,
             crates: Some(dist),
+            mirian: None,
         };
         let installer = mirian::install::Installer::new(sources, root.join("panel/downloads"));
         let monitor = Monitor::spawn(pool.clone(), root.clone(), tools.clone());

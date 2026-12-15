@@ -18,6 +18,7 @@ pub mod remote;
 pub mod security;
 pub mod system;
 pub mod tls;
+pub mod upgrade;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -74,6 +75,8 @@ pub struct AppState {
     pub installer: install::Installer,
     /// Remote access that is switched on (for the header and login throttling).
     pub remote: Arc<remote::Remote>,
+    /// Updates of Mirian itself.
+    pub upgrader: upgrade::Upgrader,
 }
 
 impl AppState {
@@ -97,6 +100,11 @@ impl AppState {
             tls_fingerprint: tls_fingerprint.map(Arc::from),
             monitor,
             tools,
+            upgrader: upgrade::Upgrader::new(
+                installer.client().clone(),
+                installer.sources().mirian.clone(),
+                installer.downloads().to_owned(),
+            ),
             installer,
             remote: Arc::new(remote::Remote::default()),
         }

@@ -528,6 +528,25 @@ function installQuery(c: InstallChoices): string {
 
 // --- Updates ---------------------------------------------------------------------------
 
+export interface MirianUpdateJob {
+	state: 'idle' | 'running' | 'restarting' | 'failed';
+	version: string | null;
+	stage: 'download' | 'copy' | 'verify' | 'install' | null;
+	done: number;
+	total: number;
+	error: string | null;
+}
+
+export interface MirianUpdate {
+	current: string;
+	latest: string | null;
+	update_available: boolean;
+	checked_at: number | null;
+	/** How Mirian was installed; `null` when mirian-helper does not answer. */
+	install: 'archive' | 'deb' | 'rpm' | null;
+	job: MirianUpdateJob;
+}
+
 export interface ProgramUpdate {
 	running: string | null;
 	managed: { current: string | null; versions: string[] } | null;
@@ -746,6 +765,10 @@ export const api = {
 		),
 	rollback: (software: Software, version: string) =>
 		request<void>('POST', `/api/updates/${software}/rollback`, { version }),
+	mirianUpdate: (refresh = false) =>
+		request<MirianUpdate>('GET', `/api/mirian/update${refresh ? '?refresh=true' : ''}`),
+	startMirianUpdate: (version: string) =>
+		request<MirianUpdateJob>('POST', '/api/mirian/update', { version }),
 	alerts: () => request<AlertsOverview>('GET', '/api/alerts'),
 	saveAlertRules: (rules: AlertRules) => request<AlertRules>('PUT', '/api/alerts/rules', rules),
 	createChannel: (channel: ChannelInput) =>

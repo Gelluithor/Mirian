@@ -230,6 +230,12 @@ impl Installer {
         &self.inner.sources
     }
 
+    /// Where downloads wait for the helper.
+    #[must_use]
+    pub fn downloads(&self) -> &std::path::Path {
+        &self.inner.downloads
+    }
+
     #[must_use]
     pub fn client(&self) -> &reqwest::Client {
         &self.inner.client

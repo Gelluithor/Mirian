@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Mirian updates itself from the panel (Settings → Mirian): it finds the newest
+  release, downloads it and mirian-helper installs it only if `SHA256SUMS.asc` is
+  signed by Mirian's release key and the file matches; then both services restart
+  and the page reloads in the new version. Archive installations are updated in
+  place, `.deb` and `.rpm` installations through apt or dnf.
+- Releases include `SHA256SUMS.asc`, signed with Mirian's release key.
+
 ### Fixed
 
 - The configuration editor now edits the files the running node really uses

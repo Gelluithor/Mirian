@@ -128,6 +128,16 @@ struct ServeArgs {
         hide = true
     )]
     crates_url: String,
+
+    /// Mirian's releases, for updates of the panel itself; `none` never checks.
+    #[arg(
+        long,
+        global = true,
+        env = "MIRIAN_RELEASES_URL",
+        default_value = mirian::install::download::MIRIAN_RELEASES,
+        hide = true
+    )]
+    releases_url: String,
 }
 
 fn main() -> ExitCode {
@@ -163,6 +173,8 @@ fn main() -> ExitCode {
                         chain_size: Some(cli.serve.chain_size_url)
                             .filter(|url| url != "none" && !url.is_empty()),
                         crates: Some(cli.serve.crates_url.trim_end_matches('/').to_owned())
+                            .filter(|url| url != "none" && !url.is_empty()),
+                        mirian: Some(cli.serve.releases_url.trim_end_matches('/').to_owned())
                             .filter(|url| url != "none" && !url.is_empty()),
                     },
                 })

@@ -22,6 +22,7 @@ pub mod server;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod units;
+pub mod upgrade;
 pub mod verify;
 
 pub use protocol::{ClientError, ConfigFile, Request, Response, call};

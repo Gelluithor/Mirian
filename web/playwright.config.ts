@@ -50,6 +50,7 @@ export default defineConfig({
 				// Release checks ask the local stand-in of e2e/install-env.ts, never the internet.
 				MIRIAN_BITCOIN_DIST: 'http://127.0.0.1:8140',
 				MIRIAN_CRATES_URL: 'http://127.0.0.1:8140',
+				MIRIAN_RELEASES_URL: 'none',
 				MIRIAN_E2E_NODE_DIR: nodeDir
 			},
 			timeout: 300_000,
@@ -75,6 +76,7 @@ export default defineConfig({
 				MIRIAN_RUST_DIST: 'http://127.0.0.1:8140',
 				MIRIAN_CRATES_URL: 'http://127.0.0.1:8140',
 				MIRIAN_CHAIN_SIZE_URL: 'none',
+				MIRIAN_RELEASES_URL: 'none',
 				MIRIAN_E2E_INSTALL_DIR: `${nodeDir}/install`,
 				MIRIAN_E2E_NODE_DIR: `${nodeDir}/install/node`
 			},

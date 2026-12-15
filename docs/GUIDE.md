@@ -101,6 +101,14 @@ previous version stays installed: *Return to …* switches back and restarts. Bo
 password again and appear in the audit log. A program that Mirian did not install is
 only reported, never touched.
 
+Mirian itself is updated under Settings → Mirian. The panel checks GitHub for the newest
+release (every few hours, or with *Check now*), downloads the file that fits the way you
+installed Mirian (the archive from `install.sh`, or the `.deb`/`.rpm`) and hands it to
+mirian-helper. The helper installs it only if `SHA256SUMS.asc` is signed by Mirian's
+release key built into it and the file matches `SHA256SUMS`, and never an older version
+than the running one. Both services then restart; the page waits and reloads in the new
+version. Packages are installed with apt or dnf, so the package manager stays in charge.
+
 ## Two-factor authentication
 
 Settings → *Two-factor authentication* → *Turn on* (asks for the password again) shows a

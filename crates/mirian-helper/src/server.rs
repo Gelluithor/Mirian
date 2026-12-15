@@ -14,7 +14,7 @@ use crate::discover;
 use crate::files::{MAX_CONFIG_BYTES, check_content, read_limited, write_atomically};
 use crate::install::{self, InstallError, Reporter};
 use crate::protocol::{ConfigFile, MAX_REQUEST_BYTES, Request, Response, Software, read_line};
-use crate::remote;
+use crate::{remote, upgrade};
 
 #[derive(Debug)]
 pub struct Server {
@@ -103,23 +103,7 @@ impl Server {
             Request::Ping => Response::Pong {
                 version: env!("CARGO_PKG_VERSION").to_owned(),
             },
-            Request::Paths => {
-                let config = self.config.clone();
-                let running = tokio::task::spawn_blocking(move || {
-                    let passwd = std::fs::read_to_string(&config.passwd).unwrap_or_default();
-                    ConfigFile::ALL
-                        .into_iter()
-                        .flat_map(|file| discover::running(file, &config.proc_dir, &passwd))
-                        .collect()
-                })
-                .await
-                .unwrap_or_default();
-                Response::Paths {
-                    bitcoin_conf: self.config.bitcoin_conf.clone(),
-                    electrs_conf: self.config.electrs_conf.clone(),
-                    running,
-                }
-            }
+            Request::Paths => self.paths().await,
             Request::WriteConfig {
                 file,
                 content,
@@ -178,6 +162,13 @@ impl Server {
                 })
                 .await
             }
+            Request::MirianArtifact { version } => self.artifact(&version),
+            Request::UpgradeMirian { version } => {
+                self.install_step(uid, "upgrade_mirian", async {
+                    upgrade::upgrade(&self.config, self.layout(), &version, &reporter).await
+                })
+                .await
+            }
             Request::RemoteStatus => remote::status(&self.config).await,
             Request::Tailscale { enable } => {
                 let _guard = self.write_lock.lock().await;
@@ -195,6 +186,42 @@ impl Server {
                 })
                 .await
             }
+        }
+    }
+
+    /// The configuration files the helper manages and those of running nodes.
+    async fn paths(&self) -> Response {
+        let config = self.config.clone();
+        let running = tokio::task::spawn_blocking(move || {
+            let passwd = std::fs::read_to_string(&config.passwd).unwrap_or_default();
+            ConfigFile::ALL
+                .into_iter()
+                .flat_map(|file| discover::running(file, &config.proc_dir, &passwd))
+                .collect()
+        })
+        .await
+        .unwrap_or_default();
+        Response::Paths {
+            bitcoin_conf: self.config.bitcoin_conf.clone(),
+            electrs_conf: self.config.electrs_conf.clone(),
+            running,
+        }
+    }
+
+    /// The release file an update to `version` needs.
+    fn artifact(&self, version: &str) -> Response {
+        let layout = self.layout();
+        match layout.artifact(version) {
+            Ok(name) => Response::Artifact {
+                name,
+                install: match layout {
+                    upgrade::Layout::Archive { .. } => "archive",
+                    upgrade::Layout::Deb => "deb",
+                    upgrade::Layout::Rpm => "rpm",
+                }
+                .to_owned(),
+            },
+            Err(e) => e.into_response(),
         }
     }
 
@@ -324,6 +351,21 @@ impl Server {
         match content {
             Ok(content) => Response::Config { path, content },
             Err(e) => Response::error("read_failed", e),
+        }
+    }
+
+    /// How this copy of Mirian was installed.
+    fn layout(&self) -> upgrade::Layout {
+        match &self.config.install.mirian_bin_dir {
+            Some(dir) => upgrade::Layout::Archive {
+                bin_dir: dir.clone(),
+            },
+            None => helper_exe().map_or(
+                upgrade::Layout::Archive {
+                    bin_dir: PathBuf::from("/usr/local/bin"),
+                },
+                |exe| upgrade::Layout::detect(&exe),
+            ),
         }
     }
 
@@ -681,7 +723,9 @@ mod tests {
         use super::*;
         use crate::config::{Accounts, InstallConfig};
         use crate::protocol::{Progress, call_with_progress};
-        use crate::testing::{TestSigner, bitcoin_release, rust_release, write_keyring};
+        use crate::testing::{
+            TestSigner, bitcoin_release, mirian_release, rust_release, write_keyring,
+        };
 
         /// A helper with everything below `root` and `signers` as the
         /// trusted builders and Rust key.
@@ -710,7 +754,10 @@ mod tests {
                 min_signatures,
                 accounts: Accounts::Current,
                 bitcoin_keys: Some(keys.clone()),
-                rust_keys: Some(keys),
+                rust_keys: Some(keys.clone()),
+                mirian_keys: Some(keys),
+                polkit_dir: root.join("polkit"),
+                mirian_bin_dir: Some(root.join("bin")),
                 commands: crate::config::Commands {
                     systemctl,
                     ..crate::config::Commands::default()
@@ -974,6 +1021,77 @@ mod tests {
             )
             .await;
             assert_eq!(error_code(&response), "invalid_path");
+        }
+
+        #[tokio::test]
+        async fn updates_mirian_from_a_signed_release_only() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let mirian = TestSigner::new("mirian");
+            let stranger = TestSigner::new("stranger");
+            let socket = start_install(root, &[&mirian], 1);
+            for sub in ["bin", "units", "polkit"] {
+                std::fs::create_dir_all(root.join(sub)).unwrap();
+            }
+            std::fs::write(root.join("bin/mirian"), "old").unwrap();
+            std::fs::write(root.join("units/mirian.service"), "old").unwrap();
+
+            let artifact = call(
+                &socket,
+                &Request::MirianArtifact {
+                    version: "99.0.0".into(),
+                },
+            )
+            .await
+            .unwrap();
+            assert!(
+                matches!(&artifact, Response::Artifact { install, .. } if install == "archive"),
+                "{artifact:?}"
+            );
+
+            // Signed by someone else: refused, nothing replaced.
+            mirian_release(&root.join("downloads"), "99.0.0", &stranger);
+            let upgrade = Request::UpgradeMirian {
+                version: "99.0.0".into(),
+            };
+            let (response, _) = send(&socket, upgrade.clone()).await;
+            assert_eq!(error_code(&response), "not_enough_signatures");
+            assert_eq!(
+                std::fs::read_to_string(root.join("bin/mirian")).unwrap(),
+                "old"
+            );
+
+            // Not newer than the running version: refused before anything is read.
+            let (response, _) = send(
+                &socket,
+                Request::UpgradeMirian {
+                    version: "0.0.1".into(),
+                },
+            )
+            .await;
+            assert_eq!(error_code(&response), "not_newer");
+
+            mirian_release(&root.join("downloads"), "99.0.0", &mirian);
+            let (response, progress) = send(&socket, upgrade).await;
+            assert_eq!(response, Response::Done, "{progress:?}");
+            assert!(progress.iter().any(|p| p.stage == "verify"));
+            let new = std::fs::read_to_string(root.join("bin/mirian")).unwrap();
+            assert!(new.contains("99.0.0"), "{new}");
+            assert!(root.join("bin/mirian-helper").is_file());
+            assert_eq!(
+                std::fs::read_to_string(root.join("units/mirian.service")).unwrap(),
+                "[Unit]\n"
+            );
+            assert!(root.join("polkit/50-mirian.rules").is_file());
+            let log = std::fs::read_to_string(root.join("systemctl.log")).unwrap();
+            assert!(log.contains("daemon-reload"), "{log}");
+            // Both services restart a moment after the answer.
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let log = std::fs::read_to_string(root.join("systemctl.log")).unwrap();
+            assert!(
+                log.contains("--no-block restart mirian-helper.service mirian.service"),
+                "{log}"
+            );
         }
     }
 
