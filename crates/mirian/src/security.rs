@@ -131,7 +131,9 @@ fn style_attributes(js: &str) -> Vec<&str> {
 pub const CSRF_HEADER: &str = "x-mirian-csrf";
 
 /// Middleware: CSRF protection for state-changing requests (on top of `SameSite=Strict`).
-/// Requires [`CSRF_HEADER`] and, when the browser sends `Origin`, that it matches `Host`.
+/// Requires [`CSRF_HEADER`] and, when the browser sends `Origin`, that it matches the
+/// requested host: the `Host` header over HTTP/1.1, the `:authority` pseudo-header (which
+/// ends up in the request URI) over HTTP/2, where browsers send no `Host`.
 pub async fn csrf(request: Request, next: Next) -> Response {
     use axum::http::Method;
     use axum::response::IntoResponse;
@@ -147,7 +149,15 @@ pub async fn csrf(request: Request, next: Next) -> Response {
     let origin_ok = match headers.get(header::ORIGIN) {
         None => true,
         Some(origin) => {
-            let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+            let host = headers
+                .get(header::HOST)
+                .and_then(|h| h.to_str().ok())
+                .or_else(|| {
+                    request
+                        .uri()
+                        .authority()
+                        .map(axum::http::uri::Authority::as_str)
+                });
             origin
                 .to_str()
                 .ok()

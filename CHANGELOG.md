@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-15
+
+### Fixed
+
+- Signing in and every other form failed over HTTPS with "The request was
+  blocked for security reasons". Browsers use HTTP/2 there and send no `Host`
+  header, so the same-origin check now reads the requested authority instead.
+
 ## [0.1.0] - 2026-12-15
 
 The first public release of Mirian.
@@ -104,5 +112,6 @@ The first public release of Mirian.
 - CI: formatting, Clippy, tests, `cargo audit`, `cargo deny`, frontend lint, type check,
   unit and end-to-end tests.
 
-[Unreleased]: https://github.com/Gelluithor/Mirian/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Gelluithor/Mirian/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Gelluithor/Mirian/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Gelluithor/Mirian/releases/tag/v0.1.0

@@ -354,6 +354,29 @@ async fn state_changing_requests_need_csrf_header_and_same_origin() {
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
 
+#[tokio::test]
+async fn same_origin_check_uses_the_authority_over_http2() {
+    // Over HTTP/2 browsers send `:authority` (the request URI) instead of `Host`.
+    let app = TestApp::new().await;
+    let login = json!({ "username": "a", "password": "b" });
+    let url = "https://mirian.local:8443/api/auth/login";
+
+    let res = app
+        .post(
+            url,
+            &login,
+            None,
+            &[("origin", "https://mirian.local:8443")],
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+
+    let res = app
+        .post(url, &login, None, &[("origin", "https://evil.example")])
+        .await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+}
+
 // ------------------------------------------------------------ login, sessions, audit
 
 #[tokio::test]
