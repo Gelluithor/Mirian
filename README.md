@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Gelluithor/mirian/actions/workflows/ci.yml"><img src="https://github.com/Gelluithor/mirian/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/Gelluithor/mirian/releases"><img src="https://img.shields.io/github/v/release/Gelluithor/mirian?include_prereleases&sort=semver" alt="Latest release"></a>
+  <a href="https://github.com/Gelluithor/Mirian/actions/workflows/ci.yml"><img src="https://github.com/Gelluithor/Mirian/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/Gelluithor/Mirian/releases"><img src="https://img.shields.io/github/v/release/Gelluithor/Mirian?include_prereleases&sort=semver" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="License: AGPL-3.0-or-later"></a>
 </p>
 
@@ -25,7 +25,7 @@
 On Debian 12+, Ubuntu 24.04+ or Rocky / RHEL 9+ (x86_64 or arm64, with systemd):
 
 ```sh
-curl -fsSL https://github.com/Gelluithor/mirian/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/Gelluithor/Mirian/releases/latest/download/install.sh | sudo sh
 ```
 
 Then open `https://<your-server>:8443` and enter the setup code from
@@ -103,7 +103,7 @@ and `electrs` groups the node will use), installs the systemd units, the polkit 
 Running it again upgrades and keeps your configuration. Options (after `sudo sh -s --`):
 `--version v0.x.y`, `--from <dir>` (archives you downloaded yourself), `--sha256 <hash>`
 (pin the archive's hash from a source you trust), `--no-start`. Release archives also carry
-a GitHub build attestation (`gh attestation verify <archive> -R Gelluithor/mirian`).
+a GitHub build attestation (`gh attestation verify <archive> -R Gelluithor/Mirian`).
 
 ### Packages
 
@@ -163,7 +163,7 @@ Mirian is young software (0.x). Everything above works and is tested in CI again
 Bitcoin Core and electrs on regtest, and by installing the packages on Debian, Ubuntu and
 Rocky Linux. It has not had an outside security review yet. Try it on signet or on a node
 you can afford to restart before you rely on it. Feedback and bug reports are welcome in
-[issues](https://github.com/Gelluithor/mirian/issues).
+[issues](https://github.com/Gelluithor/Mirian/issues).
 
 ## Contributing
 

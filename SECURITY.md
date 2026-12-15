@@ -11,7 +11,7 @@ Until version 1.0, only the latest release receives security fixes.
 **Please do not report security issues in public issues, discussions or pull requests.**
 
 Report privately through GitHub:
-[**Report a vulnerability**](https://github.com/Gelluithor/mirian/security/advisories/new)
+[**Report a vulnerability**](https://github.com/Gelluithor/Mirian/security/advisories/new)
 (Security tab → *Report a vulnerability*).
 
 Please include:
