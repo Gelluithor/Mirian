@@ -192,11 +192,14 @@ fn root_id(link: &Path) -> Option<(u64, u64)> {
 /// The systemd system service of a process, from `/proc/<pid>/cgroup`.
 fn system_unit(cgroup: &str) -> Option<String> {
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
-    let mut parts = path.trim().trim_start_matches('/').split('/');
-    if parts.next()? != "system.slice" {
-        return None;
-    }
-    let unit = parts.next()?;
+    let parts: Vec<&str> = path.trim().split('/').collect();
+    // The innermost system service: under a nested systemd (a VM-like
+    // container) the path is `/…/docker-….scope/system.slice/x.service`.
+    let unit = parts
+        .windows(2)
+        .rev()
+        .find(|pair| pair[0] == "system.slice" && pair[1].ends_with(".service"))
+        .map(|pair| pair[1])?;
     let valid = unit.len() <= 128
         && unit
             .bytes()
@@ -360,6 +363,11 @@ mod tests {
             None
         );
         assert_eq!(system_unit("0::/system.slice/cron.timer"), None);
+        assert_eq!(
+            system_unit("0::/system.slice/docker-1a2b.scope/system.slice/own-bitcoind.service\n")
+                .as_deref(),
+            Some("own-bitcoind.service")
+        );
         assert_eq!(system_unit("0::/system.slice/a;b.service"), None);
         assert_eq!(system_unit("1:name=systemd:/system.slice/x.service"), None);
     }
