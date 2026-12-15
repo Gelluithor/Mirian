@@ -108,7 +108,9 @@ pub fn info(config: &HelperConfig, software: Software) -> External {
 pub fn locate(config: &HelperConfig, software: Software) -> Result<Target, InstallError> {
     let name = program(software);
     let proc_dir = &config.proc_dir;
-    let own_ns = fs::read_link(proc_dir.join("self/ns/mnt")).ok();
+    // A container has a root file system of its own; the helper's sandbox
+    // (its own mount namespace) does not change which one it sees.
+    let own_root = root_id(&proc_dir.join("self/root"));
     let mut exes: Vec<PathBuf> = Vec::new();
     let mut units: Vec<String> = Vec::new();
     let mut elsewhere = false;
@@ -137,7 +139,7 @@ pub fn locate(config: &HelperConfig, software: Software) -> Result<Target, Insta
         {
             continue;
         }
-        if fs::read_link(dir.join("ns/mnt")).ok() != own_ns {
+        if own_root.is_none() || root_id(&dir.join("root")) != own_root {
             elsewhere = true;
             continue;
         }
@@ -180,6 +182,11 @@ pub fn locate(config: &HelperConfig, software: Software) -> Result<Target, Insta
         .map_err(io_error("reading the program"))?
         .uid();
     Ok(Target { exe, owner, units })
+}
+
+/// Device and inode of a process's root folder.
+fn root_id(link: &Path) -> Option<(u64, u64)> {
+    fs::metadata(link).ok().map(|m| (m.dev(), m.ino()))
 }
 
 /// The systemd system service of a process, from `/proc/<pid>/cgroup`.

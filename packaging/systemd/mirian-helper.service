@@ -24,8 +24,9 @@ RestartSec=5
 # the helper keeps the root file system writable and may reach the network
 # (only the package manager and cargo, run on its behalf, use it). What it can
 # be asked to do is limited by its closed list of operations instead.
+# /home stays visible: a node run by a user keeps its configuration and often
+# its binaries there, and the helper changes those files only as that user.
 NoNewPrivileges=yes
-ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectClock=yes

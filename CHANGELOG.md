@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- mirian-helper sees home folders (`ProtectHome` removed from its unit), so the
+  configuration of a node kept in a user's home can be edited; it changes those
+  files only as their owner.
 - The configuration editor now edits the files the running node really uses
   (for example `/mnt/node/bitcoin.conf` or `~/.electrs/electrs.conf`), not only
   the paths in `/etc/mirian/helper.toml`. mirian-helper finds them from the

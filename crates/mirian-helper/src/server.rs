@@ -1242,13 +1242,15 @@ mod tests {
             assert_eq!(error_code(&response), "invalid_path");
         }
 
-        /// A fake `/proc` with one process started from `exe`.
-        fn fake_process(proc_dir: &Path, pid: u32, exe: &Path, ns: &str, cgroup: &str) {
+        /// A fake `/proc` with one process started from `exe`, whose root file
+        /// system is the folder `root`.
+        fn fake_process(proc_dir: &Path, pid: u32, exe: &Path, root: &Path, cgroup: &str) {
             use std::os::unix::fs::symlink;
             let dir = proc_dir.join(pid.to_string());
-            std::fs::create_dir_all(dir.join("ns")).unwrap();
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::create_dir_all(root).unwrap();
             symlink(exe, dir.join("exe")).unwrap();
-            symlink(ns, dir.join("ns/mnt")).unwrap();
+            symlink(root, dir.join("root")).unwrap();
             std::fs::write(dir.join("cgroup"), cgroup).unwrap();
         }
 
@@ -1279,13 +1281,16 @@ mod tests {
             std::fs::write(bin.join("bitcoin-cli"), "old cli").unwrap();
             std::fs::set_permissions(bin.join("bitcoind"), std::fs::Permissions::from_mode(0o755))
                 .unwrap();
-            std::fs::create_dir_all(proc_dir.join("self/ns")).unwrap();
-            std::os::unix::fs::symlink("mnt:[1]", proc_dir.join("self/ns/mnt")).unwrap();
+            let host = root.join("host");
+            let container = root.join("container");
+            std::fs::create_dir_all(proc_dir.join("self")).unwrap();
+            std::fs::create_dir_all(&host).unwrap();
+            std::os::unix::fs::symlink(&host, proc_dir.join("self/root")).unwrap();
             fake_process(
                 &proc_dir,
                 100,
                 &bin.join("bitcoind"),
-                "mnt:[1]",
+                &host,
                 "0::/system.slice/bitcoind.service\n",
             );
             // The same program in a container is somebody else's.
@@ -1293,7 +1298,7 @@ mod tests {
                 &proc_dir,
                 200,
                 Path::new("/usr/bin/bitcoind"),
-                "mnt:[2]",
+                &container,
                 "0::/\n",
             );
             // Mirian's own node is not this one.
@@ -1301,7 +1306,7 @@ mod tests {
                 &proc_dir,
                 250,
                 &root.join("opt/bitcoin-1.0/bin/bitcoind"),
-                "mnt:[1]",
+                &host,
                 "0::/system.slice/bitcoind.service\n",
             );
             let response = call(&socket, &info).await.unwrap();
@@ -1385,7 +1390,7 @@ mod tests {
             assert_eq!(error_code(&response), "not_installed");
 
             // Two different binaries running: the helper does not guess.
-            fake_process(&proc_dir, 300, &root.join("bitcoind"), "mnt:[1]", "0::/\n");
+            fake_process(&proc_dir, 300, &root.join("bitcoind"), &host, "0::/\n");
             std::fs::write(root.join("bitcoind"), "x").unwrap();
             let response = call(&socket, &info).await.unwrap();
             assert!(
