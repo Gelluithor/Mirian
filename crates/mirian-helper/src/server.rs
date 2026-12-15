@@ -88,6 +88,10 @@ impl Server {
                 response = &mut work => break response,
             }
         };
+        // The finished work may have queued progress the loop has not sent yet.
+        while let Ok(progress) = rx.try_recv() {
+            send(&mut write, &Response::Progress(progress)).await?;
+        }
         send(&mut write, &response).await?;
         write.shutdown().await
     }

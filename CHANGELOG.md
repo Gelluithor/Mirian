@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Signing in and every other form failed over HTTPS with "The request was
   blocked for security reasons". Browsers use HTTP/2 there and send no `Host`
   header, so the same-origin check now reads the requested authority instead.
+- The last progress lines of an install step (such as the final "Compiling"
+  lines of an electrs build) could be lost when the step finished.
 
 ## [0.1.0] - 2026-12-15
 
