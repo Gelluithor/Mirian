@@ -104,5 +104,5 @@ The first public release of Mirian.
 - CI: formatting, Clippy, tests, `cargo audit`, `cargo deny`, frontend lint, type check,
   unit and end-to-end tests.
 
-[Unreleased]: https://github.com/Gelluithor/mirian/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/Gelluithor/mirian/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Gelluithor/Mirian/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Gelluithor/Mirian/releases/tag/v0.1.0

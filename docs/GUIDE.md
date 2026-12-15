@@ -198,7 +198,7 @@ password.
 ## Run from source
 
 ```sh
-git clone https://github.com/Gelluithor/mirian.git
+git clone https://github.com/Gelluithor/Mirian.git
 cd mirian
 (cd web && npm ci && npm run build)
 cargo run -p mirian -- --listen 127.0.0.1:8080 --data-dir ./data

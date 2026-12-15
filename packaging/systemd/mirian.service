@@ -6,7 +6,7 @@
 
 [Unit]
 Description=Mirian web panel for Bitcoin Core and electrs
-Documentation=https://github.com/Gelluithor/mirian
+Documentation=https://github.com/Gelluithor/Mirian
 After=network-online.target mirian-helper.service
 Wants=network-online.target mirian-helper.service
 

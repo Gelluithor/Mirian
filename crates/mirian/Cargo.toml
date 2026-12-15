@@ -64,7 +64,7 @@ workspace = true
 # systemd units (binaries in /usr/bin) and maintainer scripts in target/package-files.
 [package.metadata.deb]
 name = "mirian"
-maintainer = "Mirian contributors <https://github.com/Gelluithor/mirian>"
+maintainer = "Mirian contributors <https://github.com/Gelluithor/Mirian>"
 copyright = "Mirian contributors"
 license-file = ["../../LICENSE", "0"]
 extended-description = """\

@@ -8,7 +8,7 @@
 
 [Unit]
 Description=Mirian privileged helper
-Documentation=https://github.com/Gelluithor/mirian
+Documentation=https://github.com/Gelluithor/Mirian
 Before=mirian.service
 
 [Service]

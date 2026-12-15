@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Mirian on a Linux server with systemd:
 #
-#   curl -fsSL https://github.com/Gelluithor/mirian/releases/latest/download/install.sh | sudo sh
+#   curl -fsSL https://github.com/Gelluithor/Mirian/releases/latest/download/install.sh | sudo sh
 #
 # Downloads the release for this machine, checks it against the release's
 # SHA256SUMS, installs mirian and mirian-helper to /usr/local/bin, creates
@@ -22,7 +22,7 @@
 
 set -eu
 
-REPO="${MIRIAN_REPO:-Gelluithor/mirian}"
+REPO="${MIRIAN_REPO:-Gelluithor/Mirian}"
 PREFIX=/usr/local/bin
 
 say() { printf '%s\n' "$*"; }
