@@ -54,5 +54,31 @@ tr -d '\r' <"$work/serial.log" | grep -aq 'https://mirian.local:8443' ||
 
 answer="$(curl -fsk -X POST -H 'x-mirian-csrf: 1' -H 'content-type: application/json' \
 	-d "{\"code\":\"$code\"}" "$api/setup/verify")"
-echo "$answer" | grep -q '"setup_token"' || { echo "the code was refused: $answer"; exit 1; }
-echo "the code from the screen opens the setup: Mirian OS works"
+token="$(echo "$answer" | python3 -c 'import json, sys; print(json.load(sys.stdin)["setup_token"])')" ||
+	{ echo "the code was refused: $answer"; exit 1; }
+echo "the code from the screen opens the setup"
+
+# The owner creates the account and finds a working system behind it.
+jar="$work/cookies"
+call() {
+	method="$1"
+	path="$2"
+	shift 2
+	curl -fsk -b "$jar" -c "$jar" -X "$method" -H 'x-mirian-csrf: 1' \
+		-H 'content-type: application/json' "$@" "$api$path"
+}
+call POST /setup/complete -H "x-mirian-setup-token: $token" \
+	-d '{"username":"satoshi","password":"velvet-quarry-otter-lantern"}' >/dev/null
+call GET /install/defaults | python3 -c '
+import json, sys
+defaults = json.load(sys.stdin)
+assert defaults["helper"] is True, "mirian-helper does not answer: %s" % defaults'
+echo "mirian-helper answers"
+call GET /overview | python3 -c '
+import json, sys
+system = json.load(sys.stdin)["system"]
+assert system["hostname"] == "mirian", "host name %s" % system["hostname"]
+disk = system["disk"]["total"]
+assert disk > 12 * 1024**3, "the root file system did not grow: %d bytes" % disk
+print("host mirian, root file system %.1f GiB" % (disk / 1024**3))'
+echo "Mirian OS works"
