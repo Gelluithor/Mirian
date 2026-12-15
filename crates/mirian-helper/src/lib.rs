@@ -14,6 +14,7 @@
 pub mod archive;
 pub mod config;
 pub mod discover;
+pub mod external;
 pub mod files;
 pub mod install;
 pub mod protocol;
@@ -22,6 +23,7 @@ pub mod server;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod units;
+pub mod upgrade;
 pub mod verify;
 
 pub use protocol::{ClientError, ConfigFile, Request, Response, call};

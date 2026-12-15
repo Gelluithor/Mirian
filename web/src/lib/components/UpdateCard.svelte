@@ -14,7 +14,7 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import StepList from '#lib/components/StepList.svelte';
 	import { bitcoinVersion, formatAgo } from '#lib/format.js';
-	import { t, tDynamic, tf } from '#lib/i18n/index.svelte.js';
+	import { t, tDynamic, tf, tfDynamic } from '#lib/i18n/index.svelte.js';
 	import { Reauth } from '#lib/reauth.svelte.js';
 
 	/**
@@ -60,8 +60,17 @@
 	);
 	const otherRunning = $derived(job?.state === 'running' && ownJob === null);
 	const installed = $derived(program?.managed?.current ?? program?.running ?? null);
+	/** Mirian did not install it but may update it where it runs. */
+	const external = $derived(
+		program && !program.managed && program.external && !program.external.problem
+			? program.external
+			: null
+	);
+	const updatable = $derived(Boolean(program?.managed || external));
 	const previous = $derived(
-		program?.managed?.versions.filter((v) => v !== program?.managed?.current).at(-1) ?? null
+		program?.managed
+			? (program.managed.versions.filter((v) => v !== program?.managed?.current).at(-1) ?? null)
+			: (external?.previous ?? null)
 	);
 
 	// Follow a running update.
@@ -180,11 +189,25 @@
 
 		{#if ownJob?.state !== 'running'}
 			{#if program.update_available && program.latest}
+				<p class="callout">{tf('updates.available', { version: program.latest })}</p>
 				{#if program.managed}
-					<p class="callout">{tf('updates.available', { version: program.latest })}</p>
 					<p class="footnote secondary">{t(`updates.note.${software}`)}</p>
+				{:else if external}
+					<p class="footnote secondary">
+						{tf('updates.externalNote', { name, exe: external.exe ?? '' })}
+						{external.units.length > 0
+							? tf('updates.externalRestart', { units: external.units.join(', ') })
+							: tf('updates.externalNoUnit', { name })}
+					</p>
+				{:else if program.external?.problem}
+					<p class="footnote secondary">
+						{tfDynamic(
+							`updates.problem.${program.external.problem}`,
+							{ name },
+							tf('updates.external', { name })
+						)}
+					</p>
 				{:else}
-					<p class="callout">{tf('updates.available', { version: program.latest })}</p>
 					<p class="footnote secondary">{tf('updates.external', { name })}</p>
 				{/if}
 			{:else if program.latest && !ownJob}
@@ -198,9 +221,9 @@
 			{/if}
 			{#if actionError}<p class="callout error" role="alert">{actionError}</p>{/if}
 
-			{#if (program.update_available && program.managed && program.latest) || (program.managed && previous)}
+			{#if (program.update_available && updatable && program.latest) || (updatable && previous)}
 				<div class="actions">
-					{#if program.managed && previous}
+					{#if updatable && previous}
 						<Button
 							variant="plain"
 							disabled={otherRunning}
@@ -209,7 +232,7 @@
 							{tf('updates.rollback', { version: previous })}
 						</Button>
 					{/if}
-					{#if program.update_available && program.managed && program.latest}
+					{#if program.update_available && updatable && program.latest}
 						<Button loading={starting} disabled={otherRunning} onclick={update}>
 							{tf('updates.button', { version: program.latest })}
 						</Button>

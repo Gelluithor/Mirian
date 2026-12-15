@@ -221,6 +221,7 @@ impl Panel {
             rust: "http://127.0.0.1:9".into(),
             chain_size: None,
             crates: None,
+            mirian: None,
         };
         let installer =
             mirian::install::Installer::new(sources, std::env::temp_dir().join("mirian-dl"));

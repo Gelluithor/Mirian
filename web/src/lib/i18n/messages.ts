@@ -196,6 +196,8 @@ export const en = {
 	'state.bitcoin.cookie_unreadable': 'The panel cannot read the cookie file',
 	'state.bitcoin.cookie_unreadable.hint':
 		'Add the mirian user to the group of the node and set rpccookieperms=group in bitcoin.conf, then restart bitcoind.',
+	'state.bitcoin.cookie_unreadable.fix':
+		'On the server, this does it for this node (needs Bitcoin Core 28 or newer); then restart Bitcoin Core:',
 	'state.bitcoin.wrong_network': 'Bitcoin Core runs on a different network',
 	'state.bitcoin.wrong_network.hint':
 		'Choose the network the node actually runs in the connection settings.',
@@ -624,6 +626,22 @@ export const en = {
 	'install.progress.restart_bitcoin': 'Restart Bitcoin Core',
 	'install.progress.restart_electrs': 'Restart electrs',
 
+	'mirianUpdate.title': 'Mirian',
+	'mirianUpdate.note':
+		'Before anything is installed, the download is checked against Mirian’s release signing key. The panel then restarts and is back in about a minute.',
+	'mirianUpdate.noHelper':
+		'The panel updates itself through mirian-helper, which does not answer. Run the install command on the server again to update.',
+	'mirianUpdate.whatsNew': 'What’s new',
+	'mirianUpdate.stage.download': 'Downloading…',
+	'mirianUpdate.stage.copy': 'Preparing…',
+	'mirianUpdate.stage.verify': 'Checking the signature…',
+	'mirianUpdate.stage.install': 'Installing…',
+	'mirianUpdate.restarting': 'Mirian {version} is installed. The panel is restarting…',
+	'mirianUpdate.done': 'Mirian was updated to {version}.',
+	'mirianUpdate.slow':
+		'The panel has not come back yet. If it stays away, check “systemctl status mirian” on the server.',
+	'error.no_update': 'This is not the newest release. Check for updates again.',
+	'error.update_running': 'An update of Mirian is already running.',
 	'updates.title': 'Version',
 	'updates.installed': 'Installed',
 	'updates.latest': 'Latest release',
@@ -638,6 +656,26 @@ export const en = {
 	'updates.note.electrs':
 		'electrs is built again from verified sources, which takes a while; the current version keeps running until the new one is ready and stays installed so you can return to it.',
 	'updates.external': '{name} was not installed by Mirian, so update it the way you installed it.',
+	'updates.externalNote':
+		'{name} was not installed by Mirian. The download is checked exactly as during installation, then it replaces {exe}; the current version is kept so you can return to it.',
+	'updates.externalRestart': '{units} restarts afterwards.',
+	'updates.externalNoUnit':
+		'{name} does not run as a systemd service, so restart it yourself after the update.',
+	'updates.problem.not_running':
+		'{name} is not running, so Mirian cannot tell which program to update.',
+	'updates.problem.ambiguous':
+		'Several copies of {name} run from different folders; update them the way you installed them.',
+	'updates.problem.restart_pending':
+		'{name} was replaced on disk but still runs the old version. Restart it first.',
+	'updates.problem.container': '{name} runs in a container; update the container.',
+	'updates.problem.packaged': '{name} comes from a package; update it with the package manager.',
+	'updates.problem.managed': '{name} belongs to Mirian’s installation.',
+	'updates.problem.unsafe_location':
+		'{name} lies in a folder other accounts may change, so Mirian will not replace it as root.',
+	'install.progress.replace_bitcoin': 'Check signatures, replace and restart',
+	'install.progress.replace_electrs': 'Build, replace and restart',
+	'error.restart_pending': 'The program was replaced but not restarted yet. Restart it first.',
+	'error.rollback_failed': 'Going back did not work.',
 	'updates.updating': 'Updating to {version}',
 	'updates.done': 'Updated to {version}.',
 	'updates.failed': 'The update stopped.',
@@ -1060,6 +1098,8 @@ export const cs: Messages = {
 	'state.bitcoin.cookie_unreadable': 'Panel nemůže číst cookie soubor',
 	'state.bitcoin.cookie_unreadable.hint':
 		'Přidej uživatele mirian do skupiny nodu, v bitcoin.conf nastav rpccookieperms=group a restartuj bitcoind.',
+	'state.bitcoin.cookie_unreadable.fix':
+		'Na serveru to pro tenhle uzel udělá tento příkaz (potřebuje Bitcoin Core 28 nebo novější); pak restartuj Bitcoin Core:',
 	'state.bitcoin.wrong_network': 'Bitcoin Core běží na jiné síti',
 	'state.bitcoin.wrong_network.hint':
 		'V nastavení připojení vyber síť, na které node opravdu běží.',
@@ -1490,6 +1530,22 @@ export const cs: Messages = {
 	'install.progress.restart_bitcoin': 'Restart Bitcoin Core',
 	'install.progress.restart_electrs': 'Restart electrs',
 
+	'mirianUpdate.title': 'Mirian',
+	'mirianUpdate.note':
+		'Než se cokoli nainstaluje, stažený soubor se ověří podpisovým klíčem vydání Mirianu. Panel se pak restartuje a zhruba do minuty je zpátky.',
+	'mirianUpdate.noHelper':
+		'Panel se aktualizuje přes mirian-helper, který neodpovídá. Pro aktualizaci spusť na serveru znovu instalační příkaz.',
+	'mirianUpdate.whatsNew': 'Co je nového',
+	'mirianUpdate.stage.download': 'Stahuje se…',
+	'mirianUpdate.stage.copy': 'Připravuje se…',
+	'mirianUpdate.stage.verify': 'Ověřuje se podpis…',
+	'mirianUpdate.stage.install': 'Instaluje se…',
+	'mirianUpdate.restarting': 'Mirian {version} je nainstalovaný. Panel se restartuje…',
+	'mirianUpdate.done': 'Mirian je aktualizovaný na verzi {version}.',
+	'mirianUpdate.slow':
+		'Panel se zatím nevrátil. Pokud to trvá dlouho, zkontroluj na serveru „systemctl status mirian“.',
+	'error.no_update': 'Tohle není nejnovější vydání. Zkontroluj aktualizace znovu.',
+	'error.update_running': 'Aktualizace Mirianu už probíhá.',
 	'updates.title': 'Verze',
 	'updates.installed': 'Nainstalovaná',
 	'updates.latest': 'Nejnovější vydání',
@@ -1504,6 +1560,24 @@ export const cs: Messages = {
 	'updates.note.electrs':
 		'electrs se znovu sestaví z ověřených zdrojů, což chvíli trvá; současná verze běží, dokud nová není hotová, a zůstane nainstalovaná, takže se k ní můžeš vrátit.',
 	'updates.external': '{name} neinstaloval Mirian, aktualizuj ho stejně, jako jsi ho instaloval.',
+	'updates.externalNote':
+		'{name} neinstaloval Mirian. Stažená verze se ověří stejně jako při instalaci a pak nahradí {exe}; současná verze se uschová, takže se k ní můžeš vrátit.',
+	'updates.externalRestart': 'Potom se restartuje {units}.',
+	'updates.externalNoUnit': '{name} neběží jako služba systemd, po aktualizaci ho restartuj sám.',
+	'updates.problem.not_running': '{name} neběží, takže Mirian neví, který program aktualizovat.',
+	'updates.problem.ambiguous':
+		'Běží několik kopií {name} z různých složek; aktualizuj je tak, jak jsi je instaloval.',
+	'updates.problem.restart_pending':
+		'{name} je na disku nahrazený, ale pořád běží stará verze. Nejdřív ho restartuj.',
+	'updates.problem.container': '{name} běží v kontejneru; aktualizuj kontejner.',
+	'updates.problem.packaged': '{name} pochází z balíčku; aktualizuj ho správcem balíčků.',
+	'updates.problem.managed': '{name} patří k instalaci Mirianu.',
+	'updates.problem.unsafe_location':
+		'{name} leží ve složce, kterou mohou měnit i jiné účty, takže ho Mirian jako root nenahradí.',
+	'install.progress.replace_bitcoin': 'Ověření podpisů, výměna a restart',
+	'install.progress.replace_electrs': 'Sestavení, výměna a restart',
+	'error.restart_pending': 'Program je vyměněný, ale ještě nerestartovaný. Nejdřív ho restartuj.',
+	'error.rollback_failed': 'Návrat se nepovedl.',
 	'updates.updating': 'Aktualizace na {version}',
 	'updates.done': 'Aktualizováno na {version}.',
 	'updates.failed': 'Aktualizace se zastavila.',

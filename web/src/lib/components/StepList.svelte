@@ -18,14 +18,18 @@
 	}
 
 	function stepDetail(step: InstallStep): string | null {
-		if (step.id === 'install_bitcoin' && step.state === 'done' && job.signers.length > 0) {
+		if (
+			(step.id === 'install_bitcoin' || step.id === 'replace_bitcoin') &&
+			step.state === 'done' &&
+			job.signers.length > 0
+		) {
 			return tf('install.progress.signers', {
 				count: job.signers.length,
 				names: job.signers.map((s) => s.name).join(', ')
 			});
 		}
 		if (step.state !== 'running') return null;
-		if (step.id === 'build_electrs' && step.total > 0) {
+		if ((step.id === 'build_electrs' || step.id === 'replace_electrs') && step.total > 0) {
 			return tf('install.progress.crates', { done: step.done, total: step.total });
 		}
 		if (step.id.startsWith('download') && step.total > 0) {

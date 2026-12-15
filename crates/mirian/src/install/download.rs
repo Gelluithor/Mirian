@@ -21,6 +21,9 @@ pub struct Sources {
     pub chain_size: Option<String>,
     /// crates.io, for the latest electrs release; `None` never checks.
     pub crates: Option<String>,
+    /// Mirian's GitHub releases (`<base>/latest`, `<base>/download/v<version>/`);
+    /// `None` never checks.
+    pub mirian: Option<String>,
 }
 
 impl Default for Sources {
@@ -33,9 +36,13 @@ impl Default for Sources {
                     .to_owned(),
             ),
             crates: Some("https://crates.io".to_owned()),
+            mirian: Some(MIRIAN_RELEASES.to_owned()),
         }
     }
 }
+
+/// Where Mirian's own releases are published.
+pub const MIRIAN_RELEASES: &str = "https://github.com/Gelluithor/Mirian/releases";
 
 /// Largest file the panel downloads (the Rust compiler is about 150 MB).
 const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;

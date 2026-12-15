@@ -7,8 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Mirian updates itself from the panel (Settings → Mirian): it finds the newest
+  release, downloads it and mirian-helper installs it only if `SHA256SUMS.asc` is
+  signed by Mirian's release key and the file matches; then both services restart
+  and the page reloads in the new version. Archive installations are updated in
+  place, `.deb` and `.rpm` installations through apt or dnf.
+- Releases include `SHA256SUMS.asc`, signed with Mirian's release key.
+- Bitcoin Core and electrs that Mirian did not install are updated from the panel
+  too: the helper verifies the release like an installation, replaces the
+  binaries of the running program, keeps the old ones for going back and
+  restarts its systemd service. Programs from packages or containers are left
+  to their package manager.
+- When the panel cannot read the cookie, it shows the one command that gives it
+  access, with the real group and paths of the node.
+
 ### Fixed
 
+- mirian-helper sees home folders (`ProtectHome` removed from its unit), so the
+  configuration of a node kept in a user's home can be edited; it changes those
+  files only as their owner.
 - The configuration editor now edits the files the running node really uses
   (for example `/mnt/node/bitcoin.conf` or `~/.electrs/electrs.conf`), not only
   the paths in `/etc/mirian/helper.toml`. mirian-helper finds them from the

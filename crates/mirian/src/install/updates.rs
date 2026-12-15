@@ -3,8 +3,11 @@
 //! Updates go through the same verification as an installation (the helper
 //! checks the builders' signatures or builds electrs from source) and run as a
 //! job of the installer, so the progress screen and the one-job-at-a-time rule
-//! are shared. Only programs the helper installed can be updated; for others
-//! the panel only reports that a new release exists.
+//! are shared. A program Mirian did not install is updated where it runs: the
+//! helper replaces the binary of the running process (keeping the old one)
+//! and restarts its service, unless it comes from a package or a container.
+
+use mirian_helper::external::External;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -40,6 +43,10 @@ pub struct ProgramUpdate {
     pub managed: Option<Installed>,
     pub latest: Option<String>,
     pub update_available: bool,
+    /// For a program Mirian did not install: where it runs and whether the
+    /// helper may update it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external: Option<External>,
 }
 
 #[derive(Debug, Serialize)]
@@ -69,6 +76,19 @@ fn program(
         managed,
         latest,
         update_available,
+        external: None,
+    }
+}
+
+async fn external(state: &AppState, software: Software) -> Option<External> {
+    match mirian_helper::call(
+        &state.tools.helper_socket,
+        &Request::ExternalInfo { software },
+    )
+    .await
+    {
+        Ok(Response::External(external)) => Some(external),
+        _ => None,
     }
 }
 
@@ -87,9 +107,19 @@ pub async fn collect(state: &AppState, refresh: bool) -> UpdatesView {
         .as_ref()
         .and_then(|e| e.version.as_deref())
         .map(|v| v.trim_start_matches("electrs/").to_owned());
+    let mut bitcoin = program(running_bitcoin, bitcoin, latest.bitcoin);
+    let mut electrs = program(running_electrs, electrs, latest.electrs);
+    for (program, software) in [
+        (&mut bitcoin, Software::Bitcoin),
+        (&mut electrs, Software::Electrs),
+    ] {
+        if program.managed.is_none() {
+            program.external = external(state, software).await;
+        }
+    }
     UpdatesView {
-        bitcoin: program(running_bitcoin, bitcoin, latest.bitcoin),
-        electrs: program(running_electrs, electrs, latest.electrs),
+        bitcoin,
+        electrs,
         checked_at: latest.checked_at,
     }
 }
@@ -148,11 +178,15 @@ async fn start(
         Software::Bitcoin => view.bitcoin,
         Software::Electrs => view.electrs,
     };
-    let Some(managed) = program.managed else {
-        return Err(ApiError::Conflict {
-            code: "not_managed",
-            message: "this program was not installed by Mirian; update it the way it was installed",
-        });
+    let (from, external) = match (program.managed, &program.external) {
+        (Some(managed), _) => (managed.current, false),
+        (None, Some(external)) if external.problem.is_none() => (program.running.clone(), true),
+        _ => {
+            return Err(ApiError::Conflict {
+                code: "not_managed",
+                message: "this program cannot be updated from the panel; update it the way it was installed",
+            });
+        }
     };
     let Some(to) = request.version.or(program.latest) else {
         return Err(ApiError::Conflict {
@@ -162,8 +196,9 @@ async fn start(
     };
     let target = UpdateTarget {
         software,
-        from: managed.current,
+        from,
         to,
+        external,
     };
     let installer = state.installer.clone();
     installer
@@ -207,14 +242,37 @@ async fn rollback(
             message: "wait until the running installation or update has finished",
         });
     }
-    let activate = Request::Activate {
-        software,
-        version: request.version.clone(),
+    let view = collect(&state, false).await;
+    let program = match software {
+        Software::Bitcoin => view.bitcoin,
+        Software::Electrs => view.electrs,
+    };
+    // A program Mirian did not install goes back to the files kept before the
+    // last update; the helper restarts its service itself.
+    let restore = program.managed.is_none()
+        && program
+            .external
+            .as_ref()
+            .and_then(|e| e.previous.as_ref())
+            .is_some_and(|v| *v == request.version);
+    let activate = if restore {
+        Request::RestoreExternal { software }
+    } else {
+        Request::Activate {
+            software,
+            version: request.version.clone(),
+        }
     };
     match mirian_helper::call(&state.tools.helper_socket, &activate).await {
-        Ok(Response::Done) => {}
-        Ok(Response::Error { code, message }) if code == "not_installed" => {
-            return Err(ApiError::bad_request("not_installed", message));
+        Ok(Response::Done | Response::External(_)) => {}
+        Ok(Response::Error { code, message }) => {
+            let code = match code.as_str() {
+                "not_installed" => "not_installed",
+                "restart_pending" => "restart_pending",
+                "write_failed" | "not_allowed" => "write_failed",
+                _ => "rollback_failed",
+            };
+            return Err(ApiError::bad_request(code, message));
         }
         Ok(other) => {
             return Err(ApiError::Internal(anyhow::anyhow!(
@@ -232,9 +290,11 @@ async fn rollback(
         ip,
     )
     .await;
-    services::act(&state.tools, service(software), Action::Restart)
-        .await
-        .map_err(|e| ApiError::Internal(anyhow::anyhow!(e.to_string())))?;
+    if !restore {
+        services::act(&state.tools, service(software), Action::Restart)
+            .await
+            .map_err(|e| ApiError::Internal(anyhow::anyhow!(e.to_string())))?;
+    }
     state.monitor.reload();
     Ok(StatusCode::NO_CONTENT)
 }

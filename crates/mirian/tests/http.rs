@@ -798,6 +798,7 @@ fn offline_installer() -> mirian::install::Installer {
         rust: "http://127.0.0.1:9".into(),
         chain_size: None,
         crates: None,
+        mirian: None,
     };
     mirian::install::Installer::new(sources, std::env::temp_dir().join("mirian-test-downloads"))
 }

@@ -4,7 +4,7 @@ import type { BitcoinSnapshot, ServiceState, Snapshot } from './api.js';
 export type Hero =
 	| { kind: 'loading' }
 	| { kind: 'not_connected' }
-	| { kind: 'problem'; state: ServiceState; message: string | null }
+	| { kind: 'problem'; state: ServiceState; message: string | null; fix: string | null }
 	| {
 			kind: 'syncing';
 			progress: number;
@@ -23,7 +23,9 @@ export function heroState(snapshot: Snapshot | null): Hero {
 	if (snapshot === null) return { kind: 'loading' };
 	const b = snapshot.bitcoin;
 	if (!snapshot.configured || b === null) return { kind: 'not_connected' };
-	if (b.state !== 'ok') return { kind: 'problem', state: b.state, message: b.message };
+	if (b.state !== 'ok') {
+		return { kind: 'problem', state: b.state, message: b.message, fix: b.access_fix ?? null };
+	}
 	const blocks = b.blocks ?? 0;
 	if (isSyncing(b)) {
 		return {

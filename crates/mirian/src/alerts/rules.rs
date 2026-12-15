@@ -594,12 +594,14 @@ mod tests {
                 managed: None,
                 latest: Some("32.2".into()),
                 update_available: true,
+                external: None,
             },
             electrs: ProgramUpdate {
                 running: Some("0.12.1".into()),
                 managed: None,
                 latest: Some("0.12.1".into()),
                 update_available: false,
+                external: None,
             },
             checked_at: Some(NOW),
         };

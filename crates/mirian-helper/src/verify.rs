@@ -26,6 +26,12 @@ const RUST_KEY: &str = include_str!("../keys/rust.asc");
 /// Fingerprint the bundled Rust key must have.
 pub const RUST_KEY_FINGERPRINT: &str = "108f66205eaeb0aaa8dd5e1c85ab96e6fa1be5fe";
 
+/// The key that signs Mirian's own releases (`SHA256SUMS.asc`).
+const MIRIAN_KEY: &str = include_str!("../keys/mirian-release.asc");
+
+/// Fingerprint the bundled Mirian key must have.
+pub const MIRIAN_KEY_FINGERPRINT: &str = "94b97b3badf113327339dc80cb3cc9eee352fb7c";
+
 /// Most signature blocks read from one file; guix.sigs has a few dozen builders.
 const MAX_SIGNATURES: usize = 200;
 
@@ -33,8 +39,8 @@ const MAX_SIGNATURES: usize = 200;
 pub enum VerifyError {
     #[error("the keyring contains no usable keys")]
     EmptyKeyring,
-    #[error("the bundled Rust key has an unexpected fingerprint")]
-    WrongRustKey,
+    #[error("a bundled release key has an unexpected fingerprint")]
+    WrongKey,
     #[error("the checksum list is malformed on line {0}")]
     MalformedSums(usize),
     #[error("{0} is not listed in the checksum list")]
@@ -104,7 +110,21 @@ impl Keyring {
         if pinned {
             Ok(keyring)
         } else {
-            Err(VerifyError::WrongRustKey)
+            Err(VerifyError::WrongKey)
+        }
+    }
+
+    /// The bundled Mirian release key, checked against its known fingerprint.
+    pub fn mirian() -> Result<Self, VerifyError> {
+        let keyring = Self::parse(MIRIAN_KEY)?;
+        if keyring
+            .keys
+            .iter()
+            .all(|k| k.key.fingerprint().to_string() == MIRIAN_KEY_FINGERPRINT)
+        {
+            Ok(keyring)
+        } else {
+            Err(VerifyError::WrongKey)
         }
     }
 

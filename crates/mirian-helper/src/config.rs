@@ -98,6 +98,13 @@ pub struct InstallConfig {
     pub bitcoin_keys: Option<PathBuf>,
     /// Replaces the bundled Rust release key (tests only).
     pub rust_keys: Option<PathBuf>,
+    /// Replaces the bundled Mirian release key (tests only).
+    pub mirian_keys: Option<PathBuf>,
+    /// Where the polkit rule of an archive installation lives.
+    pub polkit_dir: PathBuf,
+    /// Where Mirian's binaries are replaced on an update; by default the
+    /// folder of the running helper (tests point it elsewhere).
+    pub mirian_bin_dir: Option<PathBuf>,
     /// Programs the helper runs.
     pub commands: Commands,
 }
@@ -114,6 +121,9 @@ impl Default for InstallConfig {
             accounts: Accounts::System,
             bitcoin_keys: None,
             rust_keys: None,
+            mirian_keys: None,
+            polkit_dir: PathBuf::from("/etc/polkit-1/rules.d"),
+            mirian_bin_dir: None,
             commands: Commands::default(),
         }
     }
@@ -136,6 +146,10 @@ pub struct Commands {
     pub setpriv: PathBuf,
     pub apt_get: PathBuf,
     pub dnf: PathBuf,
+    pub systemd_run: PathBuf,
+    /// Asked whether a program belongs to a package (skipped when missing).
+    pub dpkg_query: PathBuf,
+    pub rpm: PathBuf,
 }
 
 impl Default for Commands {
@@ -147,6 +161,9 @@ impl Default for Commands {
             setpriv: PathBuf::from("/usr/bin/setpriv"),
             apt_get: PathBuf::from("/usr/bin/apt-get"),
             dnf: PathBuf::from("/usr/bin/dnf"),
+            systemd_run: PathBuf::from("/usr/bin/systemd-run"),
+            dpkg_query: PathBuf::from("/usr/bin/dpkg-query"),
+            rpm: PathBuf::from("/usr/bin/rpm"),
         }
     }
 }
@@ -199,9 +216,14 @@ impl HelperConfig {
                 &install.unit_dir,
             ])
             .chain(
-                [&install.bitcoin_keys, &install.rust_keys]
-                    .into_iter()
-                    .flatten(),
+                [
+                    &install.bitcoin_keys,
+                    &install.rust_keys,
+                    &install.mirian_keys,
+                    &install.mirian_bin_dir,
+                ]
+                .into_iter()
+                .flatten(),
             )
             .chain([
                 &commands.systemctl,
@@ -210,6 +232,8 @@ impl HelperConfig {
                 &commands.setpriv,
                 &commands.apt_get,
                 &commands.dnf,
+                &commands.systemd_run,
+                &install.polkit_dir,
             ])
         {
             if !file.is_absolute() || file.components().any(|c| c.as_os_str() == "..") {

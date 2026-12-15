@@ -141,6 +141,48 @@ pub fn bitcoin_release(
     dir
 }
 
+/// Writes `downloads/mirian-<version>/` like a GitHub release: the archive for
+/// this machine (binaries `mirian` and `mirian-helper` with the given content,
+/// units and the polkit rule), `SHA256SUMS` and `SHA256SUMS.asc` by `signer`.
+pub fn mirian_release(downloads: &Path, version: &str, signer: &TestSigner) -> PathBuf {
+    let dir = crate::upgrade::download_dir(downloads, version);
+    let name = crate::upgrade::Layout::Archive {
+        bin_dir: PathBuf::from("/usr/local/bin"),
+    }
+    .artifact(version)
+    .expect("supported machine");
+    let prefix = name.trim_end_matches(".tar.gz");
+    let archive = dir.join(&name);
+    let marker = format!("#!/bin/sh\necho {version}\n");
+    tar_gz(
+        &archive,
+        &[
+            (&format!("{prefix}/mirian"), marker.as_bytes()),
+            (&format!("{prefix}/mirian-helper"), marker.as_bytes()),
+            (
+                &format!("{prefix}/packaging/helper.toml"),
+                b"panel_user = \"mirian\"\n",
+            ),
+            (
+                &format!("{prefix}/packaging/systemd/mirian.service"),
+                b"[Unit]\n",
+            ),
+            (
+                &format!("{prefix}/packaging/systemd/mirian-helper.service"),
+                b"[Unit]\n",
+            ),
+            (
+                &format!("{prefix}/packaging/polkit/50-mirian.rules"),
+                b"// rule\n",
+            ),
+        ],
+    );
+    let sums = format!("{}  {name}\n", sha256_hex(&archive));
+    fs::write(dir.join("SHA256SUMS"), &sums).expect("write sums");
+    fs::write(dir.join("SHA256SUMS.asc"), signer.sign(sums.as_bytes())).expect("write signature");
+    dir
+}
+
 /// Writes `downloads/rust-<version>/` with signed component archives whose
 /// `bin/cargo` is `cargo_script`.
 pub fn rust_release(downloads: &Path, version: &str, cargo_script: &[u8], signer: &TestSigner) {

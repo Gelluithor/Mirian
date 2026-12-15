@@ -105,6 +105,15 @@ Running it again upgrades and keeps your configuration. Options (after `sudo sh 
 (pin the archive's hash from a source you trust), `--no-start`. Release archives also carry
 a GitHub build attestation (`gh attestation verify <archive> -R Gelluithor/Mirian`).
 
+From version 0.2.0 on, `SHA256SUMS.asc` signs the checksums with Mirian's release key
+(fingerprint `94B9 7B3B ADF1 1332 7339  DC80 CB3C C9EE E352 FB7C`, also in
+[`keys/mirian-release.asc`](crates/mirian-helper/keys/mirian-release.asc)). The panel
+updates itself only with a release this key signed (Settings → Mirian):
+
+```sh
+gpg --import mirian-release.asc && gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
 ### Packages
 
 Each release also has `.deb` (Debian, Ubuntu) and `.rpm` (Rocky, RHEL,

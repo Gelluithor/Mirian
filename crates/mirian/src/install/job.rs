@@ -94,6 +94,10 @@ pub struct UpdateTarget {
     /// The version that ran before.
     pub from: Option<String>,
     pub to: String,
+    /// Mirian did not install it: the helper replaces the binary the running
+    /// program was started from and restarts its own service.
+    #[serde(default)]
+    pub external: bool,
 }
 
 /// Everything the wizard shows about the current or last run.
@@ -148,6 +152,8 @@ const ELECTRS_STEPS: [&str; 4] = [
     "start_electrs",
 ];
 const BITCOIN_UPDATE_STEPS: [&str; 3] = ["download_bitcoin", "install_bitcoin", "restart_bitcoin"];
+const EXTERNAL_BITCOIN_STEPS: [&str; 2] = ["download_bitcoin", "replace_bitcoin"];
+const EXTERNAL_ELECTRS_STEPS: [&str; 3] = ["download_rust", "install_rust", "replace_electrs"];
 const ELECTRS_UPDATE_STEPS: [&str; 4] = [
     "download_rust",
     "install_rust",
@@ -228,6 +234,12 @@ impl Installer {
     #[must_use]
     pub fn sources(&self) -> &Sources {
         &self.inner.sources
+    }
+
+    /// Where downloads wait for the helper.
+    #[must_use]
+    pub fn downloads(&self) -> &std::path::Path {
+        &self.inner.downloads
     }
 
     #[must_use]
@@ -367,9 +379,11 @@ impl Installer {
                 "the number of signatures is out of range",
             ));
         }
-        let steps: &[&'static str] = match target.software {
-            Software::Bitcoin => &BITCOIN_UPDATE_STEPS,
-            Software::Electrs => &ELECTRS_UPDATE_STEPS,
+        let steps: &[&'static str] = match (target.software, target.external) {
+            (Software::Bitcoin, false) => &BITCOIN_UPDATE_STEPS,
+            (Software::Electrs, false) => &ELECTRS_UPDATE_STEPS,
+            (Software::Bitcoin, true) => &EXTERNAL_BITCOIN_STEPS,
+            (Software::Electrs, true) => &EXTERNAL_ELECTRS_STEPS,
         };
         let mut started = false;
         self.inner.view.send_if_modified(|view| {
@@ -444,6 +458,24 @@ impl Installer {
                 }
             }
             "download_rust" | "install_rust" => self.rust_step(id, socket).await,
+            "replace_bitcoin" | "replace_electrs" => {
+                let request = Request::UpdateExternal {
+                    software: target.software,
+                    version: target.to.clone(),
+                    min_signatures,
+                    toolchain: (target.software == Software::Electrs)
+                        .then(|| RUST_VERSION.to_owned()),
+                    from: target.from.clone(),
+                };
+                match self.helper(socket, &request, id).await? {
+                    Response::External(external) => {
+                        self.update(|v| v.signers = external.signers);
+                        state.monitor.reload();
+                        Ok(())
+                    }
+                    other => Err(unexpected(&other)),
+                }
+            }
             "build_electrs" => {
                 let request = Request::BuildElectrs {
                     version: target.to.clone(),
@@ -502,11 +534,12 @@ impl Installer {
         move |p: Progress| {
             self.step(id, |step| {
                 step.done = p.done;
-                step.total = if id == "build_electrs" && p.stage == "compile" {
-                    ELECTRS_CRATES.max(p.done + 1)
-                } else {
-                    p.total
-                };
+                step.total =
+                    if matches!(id, "build_electrs" | "replace_electrs") && p.stage == "compile" {
+                        ELECTRS_CRATES.max(p.done + 1)
+                    } else {
+                        p.total
+                    };
                 step.detail = Some(p.detail.unwrap_or(p.stage));
             });
         }

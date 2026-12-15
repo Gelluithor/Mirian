@@ -206,6 +206,8 @@ export interface BitcoinSnapshot {
 	peers: PeerSummary | null;
 	mempool: MempoolSummary | null;
 	config_warnings: ConfigWarning[];
+	/** With `cookie_unreadable`: a command that gives the panel access. */
+	access_fix?: string;
 }
 
 export interface ElectrsMetrics {
@@ -528,11 +530,41 @@ function installQuery(c: InstallChoices): string {
 
 // --- Updates ---------------------------------------------------------------------------
 
+export interface MirianUpdateJob {
+	state: 'idle' | 'running' | 'restarting' | 'failed';
+	version: string | null;
+	stage: 'download' | 'copy' | 'verify' | 'install' | null;
+	done: number;
+	total: number;
+	error: string | null;
+}
+
+export interface MirianUpdate {
+	current: string;
+	latest: string | null;
+	update_available: boolean;
+	checked_at: number | null;
+	/** How Mirian was installed; `null` when mirian-helper does not answer. */
+	install: 'archive' | 'deb' | 'rpm' | null;
+	job: MirianUpdateJob;
+}
+
 export interface ProgramUpdate {
 	running: string | null;
 	managed: { current: string | null; versions: string[] } | null;
 	latest: string | null;
 	update_available: boolean;
+	/** A program Mirian did not install: where it runs and whether it can be updated. */
+	external?: ExternalProgram;
+}
+
+export interface ExternalProgram {
+	exe?: string;
+	units: string[];
+	/** Why the panel cannot update it, like `packaged` or `not_running`. */
+	problem?: string;
+	/** The version kept from before the last update. */
+	previous?: string;
 }
 
 export interface UpdatesView {
@@ -746,6 +778,10 @@ export const api = {
 		),
 	rollback: (software: Software, version: string) =>
 		request<void>('POST', `/api/updates/${software}/rollback`, { version }),
+	mirianUpdate: (refresh = false) =>
+		request<MirianUpdate>('GET', `/api/mirian/update${refresh ? '?refresh=true' : ''}`),
+	startMirianUpdate: (version: string) =>
+		request<MirianUpdateJob>('POST', '/api/mirian/update', { version }),
 	alerts: () => request<AlertsOverview>('GET', '/api/alerts'),
 	saveAlertRules: (rules: AlertRules) => request<AlertRules>('PUT', '/api/alerts/rules', rules),
 	createChannel: (channel: ChannelInput) =>
