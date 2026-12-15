@@ -1,0 +1,43 @@
+# /etc/mirian/helper.toml: what mirian-helper may do.
+# This file must be owned by root and not writable by anyone else
+# (chown root:root, chmod 0644), or the helper refuses to start.
+
+# The account the panel runs as. Only it and root may use the helper.
+panel_user = "mirian"
+
+# socket = "/run/mirian-helper/helper.sock"
+
+# Configuration files the panel may edit. Leave one out to keep it read-only.
+bitcoin_conf = "/etc/bitcoin/bitcoin.conf"
+electrs_conf = "/etc/electrs/config.toml"
+
+# Installing nodes from the wizard. The defaults are shown; most systems need
+# no changes here.
+[install]
+# Where the panel leaves downloads. The helper copies them before checking.
+# downloads = "/var/lib/mirian/downloads"
+# The helper's own working directory (staging, Rust toolchain, builds).
+# work_dir = "/var/lib/mirian-helper"
+# Where bitcoind and electrs are installed.
+# prefix = "/opt/mirian"
+# unit_dir = "/etc/systemd/system"
+# Fewest Bitcoin Core builder signatures a release needs (the panel may ask
+# for more, never for fewer).
+# min_signatures = 3
+
+# Remote access (Settings → Remote access in the panel). Everything is off until
+# switched on there; only these ports are ever exposed, and nothing opens a port
+# on the router. The defaults are shown.
+[remote]
+# The panel's HTTPS port, which `tailscale serve` and the Tor onion service
+# forward to.
+# panel_port = 8443
+# electrs' Electrum port, offered only as an onion service.
+# electrs_port = 50001
+# tailscale = "/usr/bin/tailscale"
+# Tor's configuration directory: the helper adds torrc.d/mirian.conf and an
+# %include line for torrc.d to torrc.
+# tor_config_dir = "/etc/tor"
+# Where Tor keeps the onion service keys (mirian-panel, mirian-electrs).
+# tor_data_dir = "/var/lib/tor"
+# tor_service = "tor"

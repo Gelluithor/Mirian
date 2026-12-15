@@ -1,0 +1,820 @@
+//! The socket server: checks who is calling, then runs one allow-listed request.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::net::unix::OwnedWriteHalf;
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::{Mutex, mpsc};
+
+use crate::config::HelperConfig;
+use crate::files::{check_content, write_atomically};
+use crate::install::{self, InstallError, Reporter};
+use crate::protocol::{ConfigFile, MAX_REQUEST_BYTES, Request, Response, Software, read_line};
+use crate::remote;
+
+#[derive(Debug)]
+pub struct Server {
+    config: HelperConfig,
+    /// Users allowed to send requests (the panel's account and root).
+    allowed_uids: Vec<u32>,
+    /// Writes run one at a time.
+    write_lock: Mutex<()>,
+    /// Only one installation step runs at a time.
+    install_lock: Mutex<()>,
+}
+
+impl Server {
+    pub fn new(config: HelperConfig, allowed_uids: Vec<u32>) -> Arc<Self> {
+        Arc::new(Self {
+            config,
+            allowed_uids,
+            write_lock: Mutex::new(()),
+            install_lock: Mutex::new(()),
+        })
+    }
+
+    /// Accepts connections until the listener fails.
+    pub async fn run(self: Arc<Self>, listener: UnixListener) -> std::io::Result<()> {
+        loop {
+            let (stream, _) = listener.accept().await?;
+            let server = Arc::clone(&self);
+            tokio::spawn(async move {
+                if let Err(e) = server.handle(stream).await {
+                    tracing::debug!(error = %e, "helper connection ended with an error");
+                }
+            });
+        }
+    }
+
+    async fn handle(&self, stream: UnixStream) -> std::io::Result<()> {
+        let uid = stream.peer_cred()?.uid();
+        let (read, mut write) = stream.into_split();
+        if !self.allowed_uids.contains(&uid) {
+            tracing::warn!(
+                uid,
+                "refused a helper request from a user that is not the panel"
+            );
+            let refusal = Response::error("forbidden", "this user may not use the helper");
+            send(&mut write, &refusal).await?;
+            return write.shutdown().await;
+        }
+        let mut reader = BufReader::new(read);
+        let line = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            read_line(&mut reader, MAX_REQUEST_BYTES),
+        )
+        .await
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
+        let Some(Ok(request)) = line.map(|l| serde_json::from_slice::<Request>(&l)) else {
+            send(
+                &mut write,
+                &Response::error("invalid_request", "invalid request"),
+            )
+            .await?;
+            return write.shutdown().await;
+        };
+
+        // Progress lines go out while the request runs. If the client goes
+        // away, writing fails and the request (and any build) is dropped.
+        let (tx, mut rx) = mpsc::channel(64);
+        let work = self.execute(request, uid, Reporter::new(tx));
+        tokio::pin!(work);
+        let response = loop {
+            tokio::select! {
+                biased;
+                Some(progress) = rx.recv() => send(&mut write, &Response::Progress(progress)).await?,
+                response = &mut work => break response,
+            }
+        };
+        send(&mut write, &response).await?;
+        write.shutdown().await
+    }
+
+    async fn execute(&self, request: Request, uid: u32, reporter: Reporter) -> Response {
+        match request {
+            Request::Ping => Response::Pong {
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+            },
+            Request::Paths => Response::Paths {
+                bitcoin_conf: self.config.bitcoin_conf.clone(),
+                electrs_conf: self.config.electrs_conf.clone(),
+            },
+            Request::WriteConfig { file, content } => self.write_config(file, &content, uid).await,
+            Request::Versions => Response::Versions {
+                bitcoin: install::installed_versions(&self.config.install, Software::Bitcoin),
+                electrs: install::installed_versions(&self.config.install, Software::Electrs),
+            },
+            Request::Activate { software, version } => {
+                self.install_step(uid, "activate", async {
+                    let config = self.config.install.clone();
+                    blocking(move || install::activate(&config, software, &version)).await
+                })
+                .await
+            }
+            Request::CheckBaseDir { base_dir } => {
+                let install = self.config.install.clone();
+                blocking(move || {
+                    install::check_base_dir(&base_dir, &install).map(|()| Response::Done)
+                })
+                .await
+                .unwrap_or_else(|e| Response::error(e.code, e.message))
+            }
+            Request::InstallBitcoin {
+                version,
+                min_signatures,
+            } => {
+                self.install_step(uid, "install_bitcoin", async {
+                    let config = self.config.install.clone();
+                    blocking(move || {
+                        install::install_bitcoin(&config, &version, min_signatures, &reporter)
+                    })
+                    .await
+                })
+                .await
+            }
+            Request::InstallToolchain { version } => {
+                self.install_step(uid, "install_toolchain", async {
+                    let config = self.config.install.clone();
+                    blocking(move || install::install_toolchain(&config, &version, &reporter)).await
+                })
+                .await
+            }
+            Request::PrepareNode { base_dir, electrs } => {
+                self.install_step(uid, "prepare_node", async {
+                    install::prepare_node(&self.config, &base_dir, electrs).await
+                })
+                .await
+            }
+            Request::BuildElectrs { version, toolchain } => {
+                self.install_step(uid, "build_electrs", async {
+                    install::build_electrs(&self.config.install, &version, &toolchain, &reporter)
+                        .await
+                })
+                .await
+            }
+            Request::RemoteStatus => remote::status(&self.config).await,
+            Request::Tailscale { enable } => {
+                let _guard = self.write_lock.lock().await;
+                tracing::info!(uid, enable, "tailscale serve");
+                remote::set_tailscale(&self.config, enable).await
+            }
+            Request::Tor { panel, electrs } => {
+                let _guard = self.write_lock.lock().await;
+                tracing::info!(uid, panel, electrs, "tor onion services");
+                remote::set_tor(&self.config, panel, electrs).await
+            }
+            Request::EnableServices { electrs } => {
+                self.install_step(uid, "enable_services", async {
+                    install::enable_services(&self.config.install, electrs).await
+                })
+                .await
+            }
+        }
+    }
+
+    /// Runs one installation step under the install lock and logs the outcome.
+    async fn install_step(
+        &self,
+        uid: u32,
+        step: &str,
+        work: impl Future<Output = Result<Response, InstallError>>,
+    ) -> Response {
+        let Ok(_guard) = self.install_lock.try_lock() else {
+            return Response::error("busy", "another installation step is running");
+        };
+        tracing::info!(uid, step, "installation step started");
+        match work.await {
+            Ok(response) => {
+                tracing::info!(uid, step, "installation step finished");
+                response
+            }
+            Err(e) => {
+                tracing::warn!(uid, step, error = %e, "installation step failed");
+                e.into_response()
+            }
+        }
+    }
+
+    async fn write_config(&self, file: ConfigFile, content: &str, uid: u32) -> Response {
+        let Some(path) = self.config.path_for(file) else {
+            return Response::error(
+                "not_configured",
+                "the helper is not configured to manage this file",
+            );
+        };
+        if let Err(e) = check_content(file, content) {
+            return Response::error("invalid_content", e.to_string());
+        }
+        let _guard = self.write_lock.lock().await;
+        let target = path.to_owned();
+        let bytes = content.as_bytes().to_vec();
+        let written = tokio::task::spawn_blocking(move || write_atomically(&target, &bytes)).await;
+        match written {
+            Ok(Ok(())) => {
+                tracing::info!(uid, path = %path.display(), "configuration file replaced");
+                Response::Written {
+                    path: path.to_owned(),
+                }
+            }
+            Ok(Err(e)) => {
+                tracing::warn!(path = %path.display(), error = %e, "writing a configuration file failed");
+                Response::error("write_failed", e.to_string())
+            }
+            Err(_) => Response::error("write_failed", "the write was interrupted"),
+        }
+    }
+}
+
+/// Writes one response line.
+async fn send(write: &mut OwnedWriteHalf, response: &Response) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(response).map_err(std::io::Error::other)?;
+    line.push(b'\n');
+    write.write_all(&line).await
+}
+
+/// Runs blocking installation work off the async threads.
+async fn blocking(
+    work: impl FnOnce() -> Result<Response, InstallError> + Send + 'static,
+) -> Result<Response, InstallError> {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| {
+        Err(InstallError {
+            code: "interrupted",
+            message: "the installation step was interrupted".to_owned(),
+        })
+    })
+}
+
+/// Binds the socket and makes it usable only by the owner and `group`.
+pub fn bind(socket: &Path, gid: Option<u32>) -> std::io::Result<UnixListener> {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(parent) = socket.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::remove_file(socket) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let listener = UnixListener::bind(socket)?;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o660))?;
+    if let Some(gid) = gid {
+        std::os::unix::fs::chown(socket, None, Some(gid))?;
+    }
+    Ok(listener)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::protocol::call;
+
+    fn start(config: HelperConfig, uids: Vec<u32>) -> PathBuf {
+        let socket = config.socket.clone();
+        let listener = bind(&socket, None).unwrap();
+        tokio::spawn(Server::new(config, uids).run(listener));
+        socket
+    }
+
+    fn config(dir: &Path) -> HelperConfig {
+        HelperConfig {
+            panel_user: "mirian".into(),
+            socket: dir.join("helper.sock"),
+            bitcoin_conf: Some(dir.join("bitcoin.conf")),
+            electrs_conf: None,
+            install: crate::config::InstallConfig::default(),
+            remote: crate::config::RemoteConfig::default(),
+        }
+    }
+
+    fn my_uid(dir: &Path) -> u32 {
+        std::fs::metadata(dir).unwrap().uid()
+    }
+
+    #[tokio::test]
+    async fn writes_the_configured_file_for_the_panel() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = start(config(dir.path()), vec![my_uid(dir.path())]);
+
+        assert!(matches!(
+            call(&socket, &Request::Ping).await.unwrap(),
+            Response::Pong { .. }
+        ));
+        let written = call(
+            &socket,
+            &Request::WriteConfig {
+                file: ConfigFile::Bitcoin,
+                content: "server=1\n".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            written,
+            Response::Written {
+                path: dir.path().join("bitcoin.conf")
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("bitcoin.conf")).unwrap(),
+            "server=1\n"
+        );
+
+        let refused = call(
+            &socket,
+            &Request::WriteConfig {
+                file: ConfigFile::Bitcoin,
+                content: "rpcpassword=hunter2\n".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(refused, Response::Error { code, .. } if code == "invalid_content"));
+
+        let unmanaged = call(
+            &socket,
+            &Request::WriteConfig {
+                file: ConfigFile::Electrs,
+                content: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(unmanaged, Response::Error { code, .. } if code == "not_configured"));
+    }
+
+    #[tokio::test]
+    async fn refuses_other_users() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = my_uid(dir.path()).wrapping_add(1);
+        let socket = start(config(dir.path()), vec![other]);
+        let answer = call(&socket, &Request::Ping).await.unwrap();
+        assert!(matches!(answer, Response::Error { code, .. } if code == "forbidden"));
+    }
+
+    #[tokio::test]
+    async fn answers_garbage_with_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = start(config(dir.path()), vec![my_uid(dir.path())]);
+        let mut stream = UnixStream::connect(&socket).await.unwrap();
+        stream.write_all(b"{\"op\":\"shell\"}\n").await.unwrap();
+        let mut reader = BufReader::new(stream);
+        let line = read_line(&mut reader, 4096).await.unwrap().unwrap();
+        let answer: Response = serde_json::from_slice(&line).unwrap();
+        assert!(matches!(answer, Response::Error { code, .. } if code == "invalid_request"));
+    }
+
+    mod install {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::Duration;
+
+        use super::*;
+        use crate::config::{Accounts, InstallConfig};
+        use crate::protocol::{Progress, call_with_progress};
+        use crate::testing::{TestSigner, bitcoin_release, rust_release, write_keyring};
+
+        /// A helper with everything below `root` and `signers` as the
+        /// trusted builders and Rust key.
+        fn start_install(root: &Path, signers: &[&TestSigner], min_signatures: u8) -> PathBuf {
+            let keys = root.join("keys.asc");
+            write_keyring(&keys, signers);
+            let systemctl = root.join("systemctl");
+            std::fs::write(
+                &systemctl,
+                format!(
+                    "#!/bin/sh\necho \"$@\" >> {}/systemctl.log\n",
+                    root.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&systemctl, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mut config = config(root);
+            config.electrs_conf = Some(root.join("etc-electrs/config.toml"));
+            config.bitcoin_conf = Some(root.join("etc-bitcoin/bitcoin.conf"));
+            config.install = InstallConfig {
+                downloads: root.join("downloads"),
+                work_dir: root.join("work"),
+                prefix: root.join("opt"),
+                unit_dir: root.join("units"),
+                runtime_dir: PathBuf::from("/run"),
+                min_signatures,
+                accounts: Accounts::Current,
+                bitcoin_keys: Some(keys.clone()),
+                rust_keys: Some(keys),
+                commands: crate::config::Commands {
+                    systemctl,
+                    ..crate::config::Commands::default()
+                },
+            };
+            start(config, vec![my_uid(root)])
+        }
+
+        #[tokio::test]
+        async fn checks_base_dirs_by_its_own_rules() {
+            let dir = tempfile::tempdir().unwrap();
+            let socket = start_install(dir.path(), &[], 1);
+            let check = |path: PathBuf| {
+                let socket = socket.clone();
+                async move {
+                    call(&socket, &Request::CheckBaseDir { base_dir: path })
+                        .await
+                        .unwrap()
+                }
+            };
+            // Allowed in a temporary directory with Accounts::Current.
+            assert_eq!(check(dir.path().join("node")).await, Response::Done);
+            // Never inside its own work directory or a system directory.
+            for bad in [dir.path().join("work/node"), PathBuf::from("/etc/node")] {
+                let answer = check(bad).await;
+                assert!(
+                    matches!(&answer, Response::Error { code, .. } if code == "invalid_path"),
+                    "{answer:?}"
+                );
+            }
+        }
+
+        async fn send(socket: &Path, request: Request) -> (Response, Vec<Progress>) {
+            let mut progress = Vec::new();
+            let response = call_with_progress(socket, &request, Duration::from_secs(30), |p| {
+                progress.push(p);
+            })
+            .await
+            .unwrap();
+            (response, progress)
+        }
+
+        fn error_code(response: &Response) -> &str {
+            match response {
+                Response::Error { code, .. } => code,
+                _ => "",
+            }
+        }
+
+        #[tokio::test]
+        async fn installs_a_release_signed_by_enough_builders() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (a, b) = (TestSigner::new("alice"), TestSigner::new("bob"));
+            let socket = start_install(root, &[&a, &b], 2);
+            bitcoin_release(
+                &root.join("downloads"),
+                "32.1",
+                b"#!/bin/sh\necho daemon\n",
+                &[&a, &b],
+            );
+
+            let (response, progress) = send(
+                &socket,
+                Request::InstallBitcoin {
+                    version: "32.1".into(),
+                    min_signatures: 1,
+                },
+            )
+            .await;
+            let Response::Installed { path, signers, .. } = response else {
+                panic!("unexpected answer {response:?}");
+            };
+            assert_eq!(path, root.join("opt/bitcoin"));
+            let mut names: Vec<_> = signers.iter().map(|s| s.name.as_str()).collect();
+            names.sort_unstable();
+            assert_eq!(names, ["alice", "bob"]);
+            assert!(progress.iter().any(|p| p.stage == "copy"));
+            assert!(progress.iter().any(|p| p.stage == "verify"));
+            let daemon = root.join("opt/bitcoin/bin/bitcoind");
+            assert_eq!(std::fs::read(&daemon).unwrap(), b"#!/bin/sh\necho daemon\n");
+            assert!(root.join("opt/bitcoin/bin/bitcoin-cli").is_file());
+            assert!(!root.join("opt/bitcoin/README.md").exists());
+            assert_eq!(
+                std::fs::read_link(root.join("opt/bitcoin")).unwrap(),
+                PathBuf::from("bitcoin-32.1")
+            );
+            // The staging copy is gone.
+            assert!(!root.join("work/staging/bitcoin-core-32.1").exists());
+        }
+
+        #[tokio::test]
+        async fn refuses_releases_without_enough_signatures() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (a, b) = (TestSigner::new("alice"), TestSigner::new("bob"));
+            let mallory = TestSigner::new("mallory");
+            let socket = start_install(root, &[&a, &b], 2);
+
+            // One trusted signature plus one from an unknown key.
+            bitcoin_release(&root.join("downloads"), "32.1", b"evil", &[&a, &mallory]);
+            let request = Request::InstallBitcoin {
+                version: "32.1".into(),
+                min_signatures: 1,
+            };
+            let (response, _) = send(&socket, request.clone()).await;
+            assert_eq!(error_code(&response), "not_enough_signatures");
+            assert!(!root.join("opt/bitcoin").exists());
+
+            // Properly signed, but the archive was swapped afterwards.
+            let release = bitcoin_release(&root.join("downloads"), "32.1", b"good", &[&a, &b]);
+            let archive = release.join(crate::install::bitcoin_archive("32.1").unwrap());
+            crate::testing::tar_gz(&archive, &[("bitcoin-32.1/bin/bitcoind", b"evil")]);
+            let (response, _) = send(&socket, request).await;
+            assert_eq!(error_code(&response), "hash_mismatch");
+            assert!(!root.join("opt/bitcoin").exists());
+
+            let (response, _) = send(
+                &socket,
+                Request::InstallBitcoin {
+                    version: "../../etc".into(),
+                    min_signatures: 1,
+                },
+            )
+            .await;
+            assert_eq!(error_code(&response), "invalid_version");
+        }
+
+        #[tokio::test]
+        async fn builds_electrs_with_a_verified_toolchain() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let rust = TestSigner::new("rust");
+            let socket = start_install(root, &[&rust], 1);
+            // A stand-in for cargo: prints progress and "builds" electrs.
+            let cargo = b"#!/bin/sh\n\
+                while [ $# -gt 0 ]; do [ \"$1\" = --root ] && out=$2; shift; done\n\
+                echo '  Downloaded rocksdb v1' >&2\n\
+                echo '   Compiling serde v1.0.0' >&2\n\
+                echo '   Compiling electrs v0.12.1' >&2\n\
+                mkdir -p \"$out/bin\" && printf electrs > \"$out/bin/electrs\"\n";
+            rust_release(&root.join("downloads"), "1.99.1", cargo, &rust);
+
+            let (response, _) = send(
+                &socket,
+                Request::BuildElectrs {
+                    version: "0.12.1".into(),
+                    toolchain: "1.99.1".into(),
+                },
+            )
+            .await;
+            assert_eq!(error_code(&response), "missing_toolchain");
+
+            let (response, _) = send(
+                &socket,
+                Request::InstallToolchain {
+                    version: "1.99.1".into(),
+                },
+            )
+            .await;
+            assert!(
+                matches!(response, Response::Installed { .. }),
+                "{response:?}"
+            );
+            assert!(root.join("work/toolchains/rust-1.99.1/bin/cargo").is_file());
+            assert!(
+                root.join("work/toolchains/rust-1.99.1/lib/rustc.txt")
+                    .is_file()
+            );
+
+            let (response, progress) = send(
+                &socket,
+                Request::BuildElectrs {
+                    version: "0.12.1".into(),
+                    toolchain: "1.99.1".into(),
+                },
+            )
+            .await;
+            assert!(
+                matches!(response, Response::Installed { .. }),
+                "{response:?}"
+            );
+            let compiled: Vec<_> = progress.iter().filter(|p| p.stage == "compile").collect();
+            assert_eq!(compiled.len(), 2);
+            assert_eq!(compiled[1].done, 2);
+            assert_eq!(
+                std::fs::read(root.join("opt/electrs/bin/electrs")).unwrap(),
+                b"electrs"
+            );
+            assert!(!root.join("work/build/electrs-0.12.1").exists());
+        }
+
+        #[tokio::test]
+        async fn a_toolchain_with_a_bad_signature_is_refused() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (rust, other) = (TestSigner::new("rust"), TestSigner::new("other"));
+            let socket = start_install(root, &[&rust], 1);
+            rust_release(&root.join("downloads"), "1.99.1", b"#!/bin/sh\n", &other);
+            let (response, _) = send(
+                &socket,
+                Request::InstallToolchain {
+                    version: "1.99.1".into(),
+                },
+            )
+            .await;
+            assert_eq!(error_code(&response), "not_enough_signatures");
+            assert!(!root.join("work/toolchains/rust-1.99.1").exists());
+        }
+
+        #[tokio::test]
+        async fn prepares_directories_and_units() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let socket = start_install(root, &[&TestSigner::new("a")], 1);
+            let base = root.join("node");
+
+            let (response, _) = send(
+                &socket,
+                Request::PrepareNode {
+                    base_dir: base.clone(),
+                    electrs: true,
+                },
+            )
+            .await;
+            let Response::Prepared {
+                bitcoin_dir,
+                electrs_dir,
+                cookie_file,
+            } = response
+            else {
+                panic!("unexpected answer {response:?}");
+            };
+            assert_eq!(bitcoin_dir, base.join("bitcoin"));
+            assert_eq!(electrs_dir, Some(base.join("electrs")));
+            assert_eq!(cookie_file, PathBuf::from("/run/bitcoind/bitcoind.cookie"));
+            let mode = std::fs::metadata(&bitcoin_dir)
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o750);
+            let unit = std::fs::read_to_string(root.join("units/bitcoind.service")).unwrap();
+            assert!(unit.contains(&format!("-datadir={}", bitcoin_dir.display())));
+            assert!(root.join("units/electrs.service").is_file());
+            assert!(root.join("etc-bitcoin").is_dir());
+
+            let (response, _) = send(&socket, Request::EnableServices { electrs: true }).await;
+            assert_eq!(response, Response::Done);
+            let log = std::fs::read_to_string(root.join("systemctl.log")).unwrap();
+            assert_eq!(
+                log,
+                "daemon-reload\nenable --now bitcoind.service electrs.service\n"
+            );
+
+            let (response, _) = send(
+                &socket,
+                Request::PrepareNode {
+                    base_dir: PathBuf::from("/etc/node"),
+                    electrs: false,
+                },
+            )
+            .await;
+            assert_eq!(error_code(&response), "invalid_path");
+        }
+    }
+
+    fn script(path: &Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Tailscale and Tor against stand-ins: `tailscale` keeps its serve state in a file,
+    /// and "reloading Tor" writes the hostname of every service in the drop-in.
+    #[tokio::test]
+    #[allow(clippy::too_many_lines, reason = "one walk through both tools")]
+    async fn switches_tailscale_serve_and_onion_services() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut config = config(root);
+        let tor_etc = root.join("etc-tor");
+        let tor_lib = root.join("lib-tor");
+        std::fs::create_dir_all(&tor_etc).unwrap();
+        std::fs::create_dir_all(&tor_lib).unwrap();
+        std::fs::write(tor_etc.join("torrc"), "SocksPort 9050\n").unwrap();
+        let serve = root.join("serve.json");
+        script(
+            &root.join("tailscale"),
+            &format!(
+                "case \"$1 $2\" in\n\
+                 'status --json') echo '{{\"BackendState\":\"Running\",\"Self\":{{\"DNSName\":\"node.tail1.ts.net.\"}}}}' ;;\n\
+                 'serve status') cat {serve} 2>/dev/null || echo '{{}}' ;;\n\
+                 'serve --bg') echo \"{{\\\"Web\\\":{{\\\"x:443\\\":{{\\\"Proxy\\\":\\\"$4\\\"}}}}}}\" > {serve} ;;\n\
+                 'serve --https=443') rm -f {serve} ;;\n\
+                 *) exit 2 ;;\n\
+                 esac\n",
+                serve = serve.display()
+            ),
+        );
+        script(
+            &root.join("systemctl"),
+            &format!(
+                "echo \"$@\" >> {log}\n\
+                 for d in $(sed -n 's/^HiddenServiceDir //p' {dropin} 2>/dev/null); do\n\
+                 mkdir -p \"$d\" && echo \"$(basename \"$d\")abcdefghijklmnop.onion\" > \"$d/hostname\"\n\
+                 done\n",
+                log = root.join("systemctl.log").display(),
+                dropin = tor_etc.join("torrc.d/mirian.conf").display()
+            ),
+        );
+        config.install.commands.systemctl = root.join("systemctl");
+        config.remote = crate::config::RemoteConfig {
+            tailscale: root.join("tailscale"),
+            tor_config_dir: tor_etc.clone(),
+            tor_data_dir: tor_lib,
+            tor_wait_secs: 5,
+            ..crate::config::RemoteConfig::default()
+        };
+        let socket = start(config, vec![my_uid(root)]);
+
+        let Response::Remote { tailscale, tor } =
+            call(&socket, &Request::RemoteStatus).await.unwrap()
+        else {
+            panic!("expected the remote state");
+        };
+        assert!(tailscale.installed && tailscale.running && !tailscale.serving);
+        assert_eq!(tailscale.name.as_deref(), Some("node.tail1.ts.net"));
+        assert!(tor.installed && !tor.panel && !tor.electrs);
+
+        let Response::Remote { tailscale, .. } =
+            call(&socket, &Request::Tailscale { enable: true })
+                .await
+                .unwrap()
+        else {
+            panic!("expected the remote state");
+        };
+        assert!(tailscale.serving);
+        assert!(
+            std::fs::read_to_string(&serve)
+                .unwrap()
+                .contains("https+insecure://127.0.0.1:8443")
+        );
+        let Response::Remote { tailscale, .. } =
+            call(&socket, &Request::Tailscale { enable: false })
+                .await
+                .unwrap()
+        else {
+            panic!("expected the remote state");
+        };
+        assert!(!tailscale.serving);
+
+        let Response::Remote { tor, .. } = call(
+            &socket,
+            &Request::Tor {
+                panel: true,
+                electrs: true,
+            },
+        )
+        .await
+        .unwrap() else {
+            panic!("expected the remote state");
+        };
+        assert!(tor.panel && tor.electrs);
+        assert_eq!(
+            tor.panel_onion.as_deref(),
+            Some("mirian-panelabcdefghijklmnop.onion")
+        );
+        assert!(tor.electrs_onion.is_some());
+        let torrc = std::fs::read_to_string(tor_etc.join("torrc")).unwrap();
+        assert!(torrc.contains("%include"));
+
+        let Response::Remote { tor, .. } = call(
+            &socket,
+            &Request::Tor {
+                panel: false,
+                electrs: false,
+            },
+        )
+        .await
+        .unwrap() else {
+            panic!("expected the remote state");
+        };
+        assert!(!tor.panel && !tor.electrs && tor.panel_onion.is_none());
+        assert!(!tor_etc.join("torrc.d/mirian.conf").exists());
+        let log = std::fs::read_to_string(root.join("systemctl.log")).unwrap();
+        assert_eq!(log, "reload-or-restart tor\nreload-or-restart tor\n");
+    }
+
+    #[tokio::test]
+    async fn remote_access_without_the_tools_explains_what_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = config(dir.path());
+        config.remote = crate::config::RemoteConfig {
+            tailscale: dir.path().join("no-tailscale"),
+            tor_config_dir: dir.path().join("no-tor"),
+            ..crate::config::RemoteConfig::default()
+        };
+        let socket = start(config, vec![my_uid(dir.path())]);
+        for request in [
+            Request::Tailscale { enable: true },
+            Request::Tor {
+                panel: true,
+                electrs: false,
+            },
+        ] {
+            let response = call(&socket, &request).await.unwrap();
+            assert!(
+                matches!(&response, Response::Error { code, .. } if code == "not_installed"),
+                "{response:?}"
+            );
+        }
+    }
+}

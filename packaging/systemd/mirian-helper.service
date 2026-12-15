@@ -1,0 +1,44 @@
+# mirian-helper: the only part of Mirian that runs as root. It listens on
+# /run/mirian-helper/helper.sock (mode 0660, group mirian), serves only the
+# "mirian" user and root, and performs only a fixed list of operations:
+# replacing the configuration files named in /etc/mirian/helper.toml,
+# installing Bitcoin Core and electrs after verifying their signatures, and
+# switching remote access (tailscale serve, Tor onion services) for the ports
+# in that file.
+
+[Unit]
+Description=Mirian privileged helper
+Documentation=https://github.com/Gelluithor/mirian
+Before=mirian.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/mirian-helper --config /etc/mirian/helper.toml
+RuntimeDirectory=mirian-helper
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=5
+
+# Installing a node creates accounts, installs build tools with the system's
+# package manager and writes to /opt, /etc and the chosen data directory, so
+# the helper keeps the root file system writable and may reach the network
+# (only the package manager and cargo, run on its behalf, use it). What it can
+# be asked to do is limited by its closed list of operations instead.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

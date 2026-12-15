@@ -1,0 +1,61 @@
+# cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# These reach us only through the `pgp` crate, which mirian-helper uses to
+# verify release signatures with public keys. Keep the list in sync with
+# .cargo/audit.toml.
+ignore = [
+  # Marvin attack: timing leaks when decrypting or signing with an RSA
+  # private key. We never hold a private key; we only verify.
+  { id = "RUSTSEC-2023-0071", reason = "only RSA signature verification with public keys" },
+  # Non-constant-time arithmetic in crypto-bigint 0.5: matters for secret
+  # values, while verification works on public data only.
+  { id = "RUSTSEC-2026-0387", reason = "only public-key verification, no secret operands" },
+  # curve25519-dalek 4.x AVX-512 backend needs a nightly compiler; we build on
+  # stable, and the worst case is a valid signature rejected.
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend is nightly-only in 4.x; we build on stable" },
+]
+
+[licenses]
+version = 2
+# Permissive licenses compatible with AGPL-3.0-or-later.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    "0BSD",
+]
+confidence-threshold = 0.9
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Our own crates are AGPL-3.0-or-later and not published.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

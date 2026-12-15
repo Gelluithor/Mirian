@@ -1,0 +1,44 @@
+[package]
+name = "mirian-helper"
+description = "Privileged helper for Mirian with a fixed allow-list of operations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+flate2.workspace = true
+hex.workspace = true
+pgp.workspace = true
+sha2.workspace = true
+tar.workspace = true
+rand = { workspace = true, optional = true }
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[features]
+# Fake signed releases for the panel's tests; never enable in release builds.
+test-support = ["dep:rand"]
+
+[dev-dependencies]
+rand.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+[[example]]
+name = "e2e-dist"
+required-features = ["test-support"]

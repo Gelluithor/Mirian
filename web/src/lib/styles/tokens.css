@@ -1,0 +1,202 @@
+/*
+ * Mirian design tokens, modelled on Apple HIG semantic system colours and
+ * text styles. Every colour has a light and a dark value; text colours are
+ * tuned to meet WCAG AA (4.5:1) on their backgrounds, so they are slightly
+ * darker (light mode) than Apple's own values.
+ */
+
+:root {
+	color-scheme: light dark;
+
+	/* ---- Typography -------------------------------------------------- */
+	--font-sans:
+		-apple-system, BlinkMacSystemFont, 'Inter Variable', system-ui, 'Segoe UI', Roboto, sans-serif;
+	--font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+	/* HIG text styles (size / line height / weight) */
+	--text-large-title: 700 2.125rem/1.2 var(--font-sans); /* 34 / 41 */
+	--text-title1: 700 1.75rem/1.21 var(--font-sans); /* 28 / 34 */
+	--text-title2: 700 1.375rem/1.27 var(--font-sans); /* 22 / 28 */
+	--text-title3: 600 1.25rem/1.25 var(--font-sans); /* 20 / 25 */
+	--text-headline: 600 1.0625rem/1.29 var(--font-sans); /* 17 / 22 */
+	--text-body: 400 1.0625rem/1.29 var(--font-sans); /* 17 / 22 */
+	--text-callout: 400 1rem/1.31 var(--font-sans); /* 16 / 21 */
+	--text-subheadline: 400 0.9375rem/1.33 var(--font-sans); /* 15 / 20 */
+	--text-footnote: 400 0.8125rem/1.38 var(--font-sans); /* 13 / 18 */
+	--text-caption1: 400 0.75rem/1.33 var(--font-sans); /* 12 / 16 */
+	--text-caption2: 400 0.6875rem/1.18 var(--font-sans); /* 11 / 13 */
+
+	/* ---- Spacing: 8 px grid (4 px half-step) ---------------------------- */
+	--space-0-5: 4px;
+	--space-1: 8px;
+	--space-1-5: 12px;
+	--space-2: 16px;
+	--space-3: 24px;
+	--space-4: 32px;
+	--space-5: 40px;
+	--space-6: 48px;
+	--space-8: 64px;
+
+	/* ---- Shape -------------------------------------------------------- */
+	--radius-sm: 8px;
+	--radius-md: 12px;
+	--radius-lg: 16px;
+	--radius-full: 999px;
+	--hit-target: 44px;
+
+	--sidebar-width: 248px;
+	--tabbar-height: 56px;
+	--content-max: 1120px;
+
+	/* ---- Motion ------------------------------------------------------- */
+	--ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+	--ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+	--duration-fast: 150ms;
+	--duration-medium: 300ms;
+	--duration-slow: 500ms;
+
+	/* ---- Colour: light ------------------------------------------------ */
+	--color-accent: #b85000;
+	--color-accent-fill: #b85000;
+	--color-on-accent: #ffffff;
+	--color-accent-tint: rgb(255 149 0 / 0.14);
+
+	--color-success: #1e7b34;
+	--color-success-fill: #34c759;
+	--color-warning: #b85000;
+	--color-warning-fill: #ff9500;
+	--color-danger: #d70015;
+	--color-danger-fill: #ff3b30;
+	--color-info: #0062cc;
+
+	--color-label: #000000;
+	--color-label-secondary: #6c6c70;
+	--color-label-tertiary: #8a8a8e;
+	--color-separator: rgb(60 60 67 / 0.29);
+	--color-fill: rgb(120 120 128 / 0.16);
+	--color-fill-secondary: rgb(120 120 128 / 0.12);
+
+	--color-bg: #f2f2f7; /* systemGroupedBackground */
+	--color-bg-elevated: #ffffff; /* secondarySystemGroupedBackground */
+	--color-bg-tertiary: #f2f2f7;
+	--color-material: rgb(246 246 248 / 0.72); /* translucent sidebar / bars */
+	--color-bar: rgb(246 246 248 / 0.94); /* bars over scrolling content */
+	--color-material-border: rgb(0 0 0 / 0.08);
+	--color-skeleton: rgb(120 120 128 / 0.12);
+	--color-focus: #0062cc;
+
+	--shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
+	--shadow-sheet: 0 -8px 40px rgb(0 0 0 / 0.16);
+}
+
+/* Dark colours: applied automatically, or forced with data-theme="dark". */
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--color-accent: #ff9f0a;
+	--color-accent-fill: #ff9f0a;
+	--color-on-accent: #000000;
+	--color-accent-tint: rgb(255 159 10 / 0.18);
+
+	--color-success: #30d158;
+	--color-success-fill: #30d158;
+	--color-warning: #ff9f0a;
+	--color-warning-fill: #ff9f0a;
+	--color-danger: #ff6961;
+	--color-danger-fill: #ff453a;
+	--color-info: #409cff;
+
+	--color-label: #ffffff;
+	--color-label-secondary: #98989f;
+	--color-label-tertiary: #8d8d93;
+	--color-separator: rgb(84 84 88 / 0.6);
+	--color-fill: rgb(120 120 128 / 0.36);
+	--color-fill-secondary: rgb(120 120 128 / 0.24);
+
+	--color-bg: #000000;
+	--color-bg-elevated: #1c1c1e;
+	--color-bg-tertiary: #2c2c2e;
+	--color-material: rgb(30 30 32 / 0.72);
+	--color-bar: rgb(30 30 32 / 0.94);
+	--color-material-border: rgb(255 255 255 / 0.08);
+	--color-skeleton: rgb(120 120 128 / 0.24);
+	--color-focus: #409cff;
+
+	--shadow-card: none;
+	--shadow-sheet: 0 -8px 40px rgb(0 0 0 / 0.6);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		color-scheme: dark;
+		--color-accent: #ff9f0a;
+		--color-accent-fill: #ff9f0a;
+		--color-on-accent: #000000;
+		--color-accent-tint: rgb(255 159 10 / 0.18);
+
+		--color-success: #30d158;
+		--color-success-fill: #30d158;
+		--color-warning: #ff9f0a;
+		--color-warning-fill: #ff9f0a;
+		--color-danger: #ff6961;
+		--color-danger-fill: #ff453a;
+		--color-info: #409cff;
+
+		--color-label: #ffffff;
+		--color-label-secondary: #98989f;
+		--color-label-tertiary: #8d8d93;
+		--color-separator: rgb(84 84 88 / 0.6);
+		--color-fill: rgb(120 120 128 / 0.36);
+		--color-fill-secondary: rgb(120 120 128 / 0.24);
+
+		--color-bg: #000000;
+		--color-bg-elevated: #1c1c1e;
+		--color-bg-tertiary: #2c2c2e;
+		--color-material: rgb(30 30 32 / 0.72);
+		--color-bar: rgb(30 30 32 / 0.94);
+		--color-material-border: rgb(255 255 255 / 0.08);
+		--color-skeleton: rgb(120 120 128 / 0.24);
+		--color-focus: #409cff;
+
+		--shadow-card: none;
+		--shadow-sheet: 0 -8px 40px rgb(0 0 0 / 0.6);
+	}
+}
+
+/* Increased contrast (system setting). */
+@media (prefers-contrast: more) {
+	:root {
+		--color-label-secondary: #3c3c43;
+		--color-label-tertiary: #545458;
+		--color-separator: rgb(60 60 67 / 0.6);
+		--color-material: var(--color-bg-elevated);
+		--color-bar: var(--color-bg-elevated);
+		--color-material-border: var(--color-separator);
+		--color-accent: #8f3e00;
+		--color-accent-fill: #8f3e00;
+	}
+	:root[data-theme='dark'] {
+		--color-label-secondary: #d1d1d6;
+		--color-label-tertiary: #aeaeb2;
+		--color-separator: rgb(235 235 245 / 0.5);
+		--color-accent: #ffb340;
+		--color-accent-fill: #ffb340;
+	}
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		--color-label-secondary: #d1d1d6;
+		--color-label-tertiary: #aeaeb2;
+		--color-separator: rgb(235 235 245 / 0.5);
+		--color-accent: #ffb340;
+		--color-accent-fill: #ffb340;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--duration-fast: 0ms;
+		--duration-medium: 0ms;
+		--duration-slow: 0ms;
+	}
+}

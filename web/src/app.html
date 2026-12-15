@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="color-scheme" content="light dark" />
+		<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+		<link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
+		<title>Mirian</title>
+		<script>
+			// Apply the saved theme and language before first paint (no flash).
+			// The server allows this script by its SHA-256 hash in the CSP.
+			try {
+				var t = localStorage.getItem('mirian.theme');
+				if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+				var l = localStorage.getItem('mirian.locale');
+				document.documentElement.lang =
+					l === 'cs' || l === 'en' ? l : navigator.language.startsWith('cs') ? 'cs' : 'en';
+			} catch (e) {}
+		</script>
+		%sveltekit.head%
+	</head>
+	<body data-sveltekit-preload-data="hover">
+		<div class="app-root">%sveltekit.body%</div>
+	</body>
+</html>

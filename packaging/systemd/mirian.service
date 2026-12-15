@@ -1,0 +1,49 @@
+# Mirian web panel. Runs as the unprivileged "mirian" user.
+#
+# The user needs to read the node's RPC cookie and logs; add it to the node's
+# group (for example "bitcoin", with rpccookieperms=group in bitcoin.conf) and
+# to "systemd-journal":  usermod -aG bitcoin,systemd-journal mirian
+
+[Unit]
+Description=Mirian web panel for Bitcoin Core and electrs
+Documentation=https://github.com/Gelluithor/mirian
+After=network-online.target mirian-helper.service
+Wants=network-online.target mirian-helper.service
+
+[Service]
+Type=simple
+User=mirian
+Group=mirian
+ExecStart=/usr/local/bin/mirian serve --data-dir /var/lib/mirian
+StateDirectory=mirian
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+
+# Hardening. Starting and stopping services goes through polkit over D-Bus and
+# configuration files are written by mirian-helper, so the panel itself
+# needs no privileges and no write access outside its data directory.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

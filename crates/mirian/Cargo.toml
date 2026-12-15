@@ -1,0 +1,115 @@
+[package]
+name = "mirian"
+description = "Self-hosted web panel for monitoring and operating a Bitcoin Core + electrs node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+argon2.workspace = true
+axum-extra.workspace = true
+axum-server.workspace = true
+getrandom.workspace = true
+data-encoding.workspace = true
+hex.workspace = true
+hmac.workspace = true
+lettre.workspace = true
+mirian-helper.workspace = true
+rcgen.workspace = true
+reqwest.workspace = true
+rpassword.workspace = true
+rustls.workspace = true
+sha1.workspace = true
+sqlx.workspace = true
+subtle.workspace = true
+sysinfo.workspace = true
+tokio-stream.workspace = true
+toml.workspace = true
+time.workspace = true
+zxcvbn.workspace = true
+axum.workspace = true
+base64.workspace = true
+clap.workspace = true
+mime_guess.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+similar.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+mirian-helper = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+http-body-util.workspace = true
+
+[lints]
+workspace = true
+
+# .deb and .rpm packages: built by packaging/package.sh, which first stages the
+# systemd units (binaries in /usr/bin) and maintainer scripts in target/package-files.
+[package.metadata.deb]
+name = "mirian"
+maintainer = "Mirian contributors <https://github.com/Gelluithor/mirian>"
+copyright = "Mirian contributors"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+A self-hosted web panel for monitoring and operating a Bitcoin Core and electrs \
+node: live overview, service control, logs, configuration, alerts, verified \
+installation and updates. Runs as the unprivileged mirian user, with \
+mirian-helper for the few operations that need root."""
+section = "net"
+priority = "optional"
+depends = "systemd, passwd"
+recommends = "polkitd"
+suggests = "tor, tailscale"
+conf-files = ["/etc/mirian/helper.toml"]
+maintainer-scripts = "../../target/package-files/deb/"
+assets = [
+    ["target/release/mirian", "usr/bin/", "755"],
+    ["target/release/mirian-helper", "usr/bin/", "755"],
+    ["../../target/package-files/mirian.service", "usr/lib/systemd/system/", "644"],
+    ["../../target/package-files/mirian-helper.service", "usr/lib/systemd/system/", "644"],
+    ["../../packaging/polkit/50-mirian.rules", "usr/share/polkit-1/rules.d/", "644"],
+    ["../../packaging/helper.toml", "etc/mirian/", "644"],
+    ["../../README.md", "usr/share/doc/mirian/", "644"],
+    ["../../CHANGELOG.md", "usr/share/doc/mirian/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "mirian"
+summary = "Self-hosted web panel for a Bitcoin Core and electrs node"
+license = "AGPL-3.0-or-later"
+auto-req = "no"
+post_install_script = "../../target/package-files/rpm/post_install.sh"
+pre_uninstall_script = "../../target/package-files/rpm/pre_uninstall.sh"
+post_uninstall_script = "../../target/package-files/rpm/post_uninstall.sh"
+assets = [
+    { source = "target/release/mirian", dest = "/usr/bin/mirian", mode = "755" },
+    { source = "target/release/mirian-helper", dest = "/usr/bin/mirian-helper", mode = "755" },
+    { source = "../../target/package-files/mirian.service", dest = "/usr/lib/systemd/system/mirian.service", mode = "644" },
+    { source = "../../target/package-files/mirian-helper.service", dest = "/usr/lib/systemd/system/mirian-helper.service", mode = "644" },
+    { source = "../../packaging/polkit/50-mirian.rules", dest = "/usr/share/polkit-1/rules.d/50-mirian.rules", mode = "644" },
+    { source = "../../packaging/helper.toml", dest = "/etc/mirian/helper.toml", mode = "644", config = "noreplace" },
+    { source = "../../README.md", dest = "/usr/share/doc/mirian/README.md", mode = "644", doc = true },
+    { source = "../../CHANGELOG.md", dest = "/usr/share/doc/mirian/CHANGELOG.md", mode = "644", doc = true },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/mirian/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+systemd = "*"
+shadow-utils = "*"

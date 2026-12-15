@@ -1,0 +1,50 @@
+name: Regtest tools
+description: >
+  Installs Bitcoin Core and electrs for the regtest tests. Bitcoin Core comes from
+  bitcoincore.org and is checked against a pinned SHA256, which was taken from the
+  release's SHA256SUMS after verifying its builder signatures (guix.sigs). electrs
+  publishes no binaries, so it is built from crates.io with its lock file and cached.
+  Sets MIRIAN_BITCOIND and MIRIAN_ELECTRS for later steps.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Bitcoin Core
+      shell: bash
+      env:
+        VERSION: '32.1'
+        SHA256: 61545c17c3120fb7412f896d248b11993af04ec8817aad3649c55b2afb044963
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/bitcoin"
+        mkdir -p "$dir"
+        file="bitcoin-${VERSION}-x86_64-linux-gnu.tar.gz"
+        curl -fsSL --retry 3 -o "$dir/$file" "https://bitcoincore.org/bin/bitcoin-core-${VERSION}/${file}"
+        echo "${SHA256}  $dir/$file" | sha256sum --check --strict
+        tar -xzf "$dir/$file" -C "$dir" --strip-components=1
+        "$dir/bin/bitcoind" -version | head -1
+        echo "MIRIAN_BITCOIND=$dir/bin/bitcoind" >> "$GITHUB_ENV"
+
+    - name: Cache electrs
+      id: electrs-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.mirian-tools/electrs
+        key: electrs-0.12.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+
+    - name: Build electrs
+      if: steps.electrs-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y clang libclang-dev
+        cargo install electrs --version 0.12.1 --locked --root ~/.mirian-tools/electrs
+
+    - name: Use electrs
+      shell: bash
+      run: |
+        set -euo pipefail
+        bin=~/.mirian-tools/electrs/bin/electrs
+        "$bin" --version
+        echo "MIRIAN_ELECTRS=$bin" >> "$GITHUB_ENV"
