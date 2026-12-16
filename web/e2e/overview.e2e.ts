@@ -6,6 +6,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('overview shows the regtest node and updates live', async ({ page }) => {
+	// Waits for the next block, which can be up to a whole mining interval away.
+	test.setTimeout(90_000);
 	const errors = trackErrors(page);
 	await page.goto('/');
 	await expect(page.getByText('Node je synchronizovaný')).toBeVisible();
@@ -16,7 +18,7 @@ test('overview shows the regtest node and updates live', async ({ page }) => {
 	expect(before).toBeGreaterThanOrEqual(120);
 	// The test node mines a block every 30 seconds; the page gets it over SSE.
 	await expect
-		.poll(async () => Number((await blocks.innerText()).replace(/\D/g, '')), { timeout: 45_000 })
+		.poll(async () => Number((await blocks.innerText()).replace(/\D/g, '')), { timeout: 60_000 })
 		.toBeGreaterThan(before);
 
 	await expect(page.getByText('Drží krok s nodem').first()).toBeVisible();
