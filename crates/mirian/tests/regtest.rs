@@ -125,6 +125,8 @@ impl Node {
 
         let electrum = SocketAddr::from(([127, 0, 0, 1], free_port()));
         let monitoring = SocketAddr::from(([127, 0, 0, 1], free_port()));
+        // Kept so a test that times out can show why electrs did not come up.
+        let electrs_log = dir.path().join("electrs.log");
         let electrs = Daemon(
             Command::new(electrs)
                 .args(["--skip-default-conf-files", "--network", "regtest"])
@@ -137,16 +139,25 @@ impl Node {
                 .args(["--monitoring-addr", &monitoring.to_string()])
                 .args(["--wait-duration-secs", "1", "--jsonrpc-timeout-secs", "5"])
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
+                .stderr(std::fs::File::create(&electrs_log).unwrap())
                 .spawn()
                 .expect("start electrs"),
         );
-        wait_for("electrs", || async {
+        let ready = wait_until(|| async {
             mirian::node::electrum::query(electrum)
                 .await
                 .is_ok_and(|s| s.height == 101)
         })
         .await;
+        if !ready {
+            let log = std::fs::read_to_string(&electrs_log).unwrap_or_default();
+            let tail: Vec<&str> = log.lines().rev().take(40).collect();
+            let tail: Vec<&str> = tail.into_iter().rev().collect();
+            panic!(
+                "timed out waiting for electrs; its log ends with:\n{}",
+                tail.join("\n")
+            );
+        }
         Self {
             dir,
             rpc_port,
@@ -171,7 +182,16 @@ async fn mine(rpc: &RpcClient, blocks: u32) {
         .unwrap();
 }
 
-async fn wait_for<F, Fut>(what: &str, mut check: F)
+async fn wait_for<F, Fut>(what: &str, check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    assert!(wait_until(check).await, "timed out waiting for {what}");
+}
+
+/// Polls `check` for up to 60 seconds; whether it ever held.
+async fn wait_until<F, Fut>(mut check: F) -> bool
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = bool>,
@@ -179,11 +199,11 @@ where
     let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
         if check().await {
-            return;
+            return true;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    panic!("timed out waiting for {what}");
+    false
 }
 
 /// The panel with a signed-in user.
