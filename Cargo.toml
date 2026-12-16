@@ -23,7 +23,7 @@ hex = "0.4.3"
 hmac = "0.13.0"
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 flate2 = "1.1.11"
-rand = "0.8.6"
+rand = "0.10.5"
 pgp = { version = "0.22.1", default-features = false }
 tar = { version = "0.4.47", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
