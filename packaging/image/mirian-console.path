@@ -1,0 +1,10 @@
+# Mirian OS: refreshes the console text when the setup code appears or goes.
+[Unit]
+Description=Watch Mirian's setup code
+
+[Path]
+PathChanged=/var/lib/mirian/setup-code
+Unit=mirian-console.service
+
+[Install]
+WantedBy=multi-user.target

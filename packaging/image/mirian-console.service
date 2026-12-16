@@ -1,0 +1,12 @@
+# Mirian OS: puts the panel's address and setup code on the screen.
+[Unit]
+Description=Show how to reach Mirian on the console
+After=mirian.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/mirian-image/console.sh
+
+[Install]
+WantedBy=multi-user.target

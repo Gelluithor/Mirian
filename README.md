@@ -31,11 +31,16 @@ curl -fsSL https://github.com/Gelluithor/Mirian/releases/latest/download/install
 Then open `https://<your-server>:8443` and enter the setup code from
 `sudo cat /var/lib/mirian/setup-code`. [Packages and other ways to install](#install)
 
+Starting from an empty machine? Write **Mirian OS** to its disk or SD card: a ready
+system for 64-bit PCs and the Raspberry Pi 4/5 with Mirian already installed.
+[Mirian OS](docs/GUIDE.md#mirian-os)
+
 ## Why Mirian
 
-- **Fits the server you already have.** No node OS to flash and no Docker stack. Mirian
-  runs as two small services next to your other software. It finds a node that is
-  already running, or installs Bitcoin Core and electrs for you.
+- **Fits the server you already have.** No Docker stack. Mirian runs as two small
+  services next to your other software. It finds a node that is already running, or
+  installs Bitcoin Core and electrs for you. For an empty machine there is Mirian OS, a
+  ready image built from plain Debian or Raspberry Pi OS.
 - **Verified, not trusted.** Every Bitcoin Core download is checked against
   `SHA256SUMS` signed by the project's builders, with keys pinned in the binary, before
   anything runs. electrs is built from source with a verified Rust toolchain.

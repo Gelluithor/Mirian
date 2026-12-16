@@ -1,0 +1,62 @@
+name: OS image
+
+# Builds and tests the Mirian OS images when their recipe changes, with the
+# latest released package (checked against Mirian's release key). Releases
+# build them from their own packages in release.yml.
+on:
+  pull_request:
+    paths:
+      - "packaging/image/**"
+      - ".github/workflows/image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: pc
+            arch: amd64
+            runner: ubuntu-24.04
+          - target: rpi
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The latest Mirian package, verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p dl
+          gh release download -R "$GITHUB_REPOSITORY" -D dl \
+            -p "mirian_*_${ARCH}.deb" -p SHA256SUMS -p SHA256SUMS.asc
+          export GNUPGHOME="$(mktemp -d)"
+          gpg --batch --quiet --import crates/mirian-helper/keys/mirian-release.asc
+          gpg --batch --verify dl/SHA256SUMS.asc dl/SHA256SUMS
+          (cd dl && sha256sum -c --ignore-missing SHA256SUMS)
+      - name: Tools
+        env:
+          TARGET: ${{ matrix.target }}
+        run: packaging/image/ci-tools.sh "$TARGET"
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: sudo packaging/image/build.sh "$TARGET" dl/mirian_*.deb "out/mirian-test-${TARGET}.img.xz"
+      - name: Boot and check
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$TARGET" = pc ]; then
+            packaging/image/test-pc.sh out/mirian-test-pc.img.xz
+          else
+            sudo packaging/image/test-rpi.sh out/mirian-test-rpi.img.xz
+          fi
