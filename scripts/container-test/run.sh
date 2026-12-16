@@ -22,9 +22,25 @@ root="$(cd "$here/../.." && pwd)"
 tag="mirian-test-$(printf '%s' "$image" | tr -c 'a-z0-9' '-')"
 name="${tag}-$$"
 
+# Docker Hub images come through Google's mirror when it has them: Docker Hub
+# limits anonymous pulls from shared CI runners (429 Too Many Requests).
+base="$image"
+case "$image" in
+*/*)
+	case "${image%%/*}" in
+	*.* | *:* | localhost) mirrored="" ;; # already names a registry
+	*) mirrored="mirror.gcr.io/$image" ;;
+	esac
+	;;
+*) mirrored="mirror.gcr.io/library/$image" ;;
+esac
+if [ -n "$mirrored" ] && docker pull -q "$mirrored" >/dev/null 2>&1; then
+	base="$mirrored"
+fi
+
 # Quiet unless the build fails; then show why (apt or dnf output included).
 build_log="$(mktemp)"
-if ! docker build --progress=plain --build-arg "IMAGE=$image" -t "$tag" "$here" >"$build_log" 2>&1; then
+if ! docker build --progress=plain --build-arg "IMAGE=$base" -t "$tag" "$here" >"$build_log" 2>&1; then
 	tail -n 60 "$build_log" >&2
 	exit 1
 fi
