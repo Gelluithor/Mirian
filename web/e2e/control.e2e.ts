@@ -171,3 +171,48 @@ test('an update asks for the password and goes on after it', async ({ page }) =>
 	await expect(page.getByText('Aktualizováno na 99.0.')).toBeVisible();
 	expect(posts).toBe(2);
 });
+
+test('a panel that keeps running the old version after its update says how to finish', async ({
+	page
+}) => {
+	// Helpers up to 0.3.0 restarted only themselves: the old panel kept
+	// answering, and the page waited for the new version forever.
+	await page.clock.install();
+	await page.route(
+		(url) => url.pathname === '/api/mirian/update',
+		(route) =>
+			route.fulfill({
+				json: {
+					current: '0.2.1',
+					latest: '0.3.0',
+					update_available: true,
+					checked_at: Math.floor(Date.now() / 1000),
+					install: 'archive',
+					job: {
+						state: 'restarting',
+						version: '0.3.0',
+						stage: null,
+						done: 0,
+						total: 0,
+						error: null
+					}
+				}
+			})
+	);
+	await page.route(
+		(url) => url.pathname === '/api/health',
+		(route) => route.fulfill({ json: { status: 'ok', version: '0.2.1' } })
+	);
+	await page.goto('/settings');
+	await expect(page.getByText('Mirian 0.3.0 je nainstalovaný. Panel se restartuje…')).toBeVisible();
+	await expect(page.getByText('sudo systemctl restart mirian')).toHaveCount(0);
+
+	// The page polls every 2 s and needs to see the old version for 30 s; each
+	// jump fires the poll once, and the mocked answer needs a moment of real time.
+	const stale = page.getByText(/pořád běží ve verzi 0\.2\.1/);
+	await expect(async () => {
+		await page.clock.fastForward(10_000);
+		await expect(stale).toBeVisible({ timeout: 500 });
+	}).toPass({ timeout: 20_000 });
+	await expect(page.getByText('sudo systemctl restart mirian')).toBeVisible();
+});
