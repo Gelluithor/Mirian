@@ -23,6 +23,11 @@ updates:
     groups:
       npm-minor:
         update-types: [minor, patch]
+    ignore:
+      # TypeScript 7.0 fits neither typescript-eslint (< 6.1) nor svelte-check and
+      # SvelteKit (>= 7.1). Drop this once typescript-eslint supports 7.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
