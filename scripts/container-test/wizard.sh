@@ -160,7 +160,19 @@ done
 for _ in $(seq 1 30); do pgrep -u nodeuser bitcoind >/dev/null || break; sleep 1; done
 systemd-run --unit own-bitcoind --uid nodeuser --gid nodeuser \
 	/home/nodeuser/bin/bitcoind -datadir=/home/nodeuser/own
-sleep 2
+# Wait until it answers over RPC rather than a fixed time; if it stops instead,
+# show why.
+for _ in $(seq 1 60); do
+	if /home/nodeuser/bin/bitcoin-cli -datadir=/home/nodeuser/own getblockcount >/dev/null 2>&1; then
+		break
+	fi
+	if ! systemctl is-active --quiet own-bitcoind.service; then
+		journalctl --no-pager -u own-bitcoind.service | tail -n 30
+		tail -n 30 /home/nodeuser/own/regtest/debug.log 2>/dev/null || true
+		exit 1
+	fi
+	sleep 1
+done
 before="$(stat -c %i /home/nodeuser/bin/bitcoind)"
 VERSION="$version" python3 - <<'PY'
 import json, os, socket
