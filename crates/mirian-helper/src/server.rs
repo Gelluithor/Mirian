@@ -1541,11 +1541,19 @@ mod tests {
             assert!(root.join("polkit/50-mirian.rules").is_file());
             let log = std::fs::read_to_string(root.join("systemctl.log")).unwrap();
             assert!(log.contains("daemon-reload"), "{log}");
-            // Both services restart a moment after the answer.
+            // Both services restart a moment after the answer: the panel first, in
+            // a call of its own, because restarting the helper ends this process.
             tokio::time::sleep(Duration::from_millis(1500)).await;
             let log = std::fs::read_to_string(root.join("systemctl.log")).unwrap();
+            let lines: Vec<&str> = log.lines().collect();
+            let panel = lines
+                .iter()
+                .position(|l| *l == "--no-block restart mirian.service");
+            let helper = lines
+                .iter()
+                .position(|l| *l == "--no-block restart mirian-helper.service");
             assert!(
-                log.contains("--no-block restart mirian-helper.service mirian.service"),
+                panel.is_some() && helper.is_some() && panel < helper,
                 "{log}"
             );
         }
