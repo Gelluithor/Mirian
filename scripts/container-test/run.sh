@@ -22,7 +22,13 @@ root="$(cd "$here/../.." && pwd)"
 tag="mirian-test-$(printf '%s' "$image" | tr -c 'a-z0-9' '-')"
 name="${tag}-$$"
 
-docker build -q --build-arg "IMAGE=$image" -t "$tag" "$here" >/dev/null
+# Quiet unless the build fails; then show why (apt or dnf output included).
+build_log="$(mktemp)"
+if ! docker build --progress=plain --build-arg "IMAGE=$image" -t "$tag" "$here" >"$build_log" 2>&1; then
+	tail -n 60 "$build_log" >&2
+	exit 1
+fi
+rm -f "$build_log"
 cleanup() {
 	if [ "${KEEP:-}" != 1 ]; then docker rm -f "$name" >/dev/null 2>&1 || true; fi
 }
