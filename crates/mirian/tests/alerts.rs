@@ -265,11 +265,9 @@ async fn new_versions_are_not_resolved_out_loud() {
 #[tokio::test]
 async fn failures_are_recorded_without_secrets() {
     let pool = db::open_in_memory().await.unwrap();
-    // Nothing listens on this port.
-    let closed = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    // Nothing can listen on port 0. A port freed by this test could be taken by
+    // a receiver of a test running alongside, which then got this message.
+    let closed = 0;
     let id = channels::insert(
         &pool,
         "Broken",

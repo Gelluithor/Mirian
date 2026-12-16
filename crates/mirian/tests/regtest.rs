@@ -41,12 +41,23 @@ impl Drop for Daemon {
     }
 }
 
+/// A free port for a daemon to bind later. The tests run side by side, and the
+/// system can hand a just-freed port out again: a port given to one test is
+/// never given to another.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static GIVEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+    let mut given = GIVEN.lock().unwrap();
+    loop {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        if !given.contains(&port) {
+            given.push(port);
+            return port;
+        }
+    }
 }
 
 fn find_binary(env: &str, name: &str) -> Option<PathBuf> {
