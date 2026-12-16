@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- After updating itself from the panel, an installation from `install.sh`
+  restarted only `mirian-helper`, and the panel kept running the old version:
+  the page stayed on "The panel is restarting" for good. The helper now
+  restarts the panel first, and at start-up it restarts a panel that still runs
+  a replaced binary, so an update started from 0.3.0 or older finishes as well.
+  If the panel keeps answering in the old version, the page says so and shows
+  `sudo systemctl restart mirian`.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

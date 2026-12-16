@@ -88,6 +88,9 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
             panel_user = %config.panel_user,
             "mirian-helper is listening"
         );
+        if root {
+            mirian_helper::upgrade::restart_a_stale_panel(&config).await;
+        }
         let server = Server::new(config, allowed);
         tokio::select! {
             result = server.run(listener) => result?,

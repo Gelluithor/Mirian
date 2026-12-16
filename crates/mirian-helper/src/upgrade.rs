@@ -267,30 +267,116 @@ fn install_archive(
     Ok(())
 }
 
-/// Restarts both services a moment from now, after the answer went out.
+/// Restarts both services a moment from now, after the answer went out: the
+/// panel first, then the helper itself. They are separate calls because
+/// `systemctl restart a b` asks for one unit at a time, and restarting the
+/// helper ends this process and the `systemctl` it runs; with the helper first,
+/// the panel's turn never came and it kept running the old version.
 fn restart_soon(systemctl: PathBuf) {
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        if let Err(e) = run(
-            &systemctl,
-            &[
-                "--no-block",
-                "restart",
-                "mirian-helper.service",
-                "mirian.service",
-            ],
-            "restarting Mirian",
-        )
-        .await
-        {
-            tracing::warn!(error = %e, "restarting after the update failed");
+        for unit in ["mirian.service", "mirian-helper.service"] {
+            if let Err(e) = run(
+                &systemctl,
+                &["--no-block", "restart", unit],
+                "restarting Mirian",
+            )
+            .await
+            {
+                tracing::warn!(unit, error = %e, "restarting after the update failed");
+            }
         }
     });
+}
+
+/// Whether a process of `mirian.service` still runs a binary that an update
+/// has replaced since it started (its `/proc/<pid>/exe` ends in " (deleted)").
+#[must_use]
+pub fn panel_runs_replaced_binary(proc_dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(proc_dir) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .any(|entry| {
+            let dir = entry.path();
+            let unit = fs::read_to_string(dir.join("cgroup"))
+                .ok()
+                .and_then(|cgroup| crate::external::system_unit(&cgroup));
+            unit.as_deref() == Some("mirian.service")
+                && fs::read_link(dir.join("exe"))
+                    .is_ok_and(|exe| exe.to_string_lossy().ends_with(" (deleted)"))
+        })
+}
+
+/// At start-up: restarts the panel when it still runs a replaced binary. Helpers
+/// up to 0.3.0 restarted only themselves after an update; the new helper they
+/// started finishes the job, so an update from those versions completes too.
+pub async fn restart_a_stale_panel(config: &HelperConfig) {
+    if !panel_runs_replaced_binary(&config.proc_dir) {
+        return;
+    }
+    tracing::info!("the panel still runs a binary an update replaced; restarting it");
+    if let Err(e) = run(
+        &config.install.commands.systemctl,
+        &["--no-block", "restart", "mirian.service"],
+        "restarting the panel",
+    )
+    .await
+    {
+        tracing::warn!(error = %e, "restarting the panel failed");
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fake `/proc/<pid>` with a cgroup and an `exe` link.
+    fn process(proc_dir: &Path, pid: u32, cgroup: &str, exe: &str) {
+        let dir = proc_dir.join(pid.to_string());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("cgroup"), cgroup).unwrap();
+        std::os::unix::fs::symlink(exe, dir.join("exe")).unwrap();
+    }
+
+    #[test]
+    fn finds_a_panel_that_still_runs_a_replaced_binary() {
+        let proc_dir = tempfile::tempdir().unwrap();
+        let proc_dir = proc_dir.path();
+        fs::create_dir_all(proc_dir.join("self")).unwrap();
+        process(
+            proc_dir,
+            10,
+            "0::/system.slice/mirian-helper.service\n",
+            "/usr/local/bin/mirian-helper (deleted)",
+        );
+        process(
+            proc_dir,
+            11,
+            "0::/system.slice/mirian.service\n",
+            "/usr/local/bin/mirian",
+        );
+        assert!(
+            !panel_runs_replaced_binary(proc_dir),
+            "fresh panel, replaced helper"
+        );
+
+        process(
+            proc_dir,
+            12,
+            "0::/docker/abc/system.slice/mirian.service\n",
+            "/usr/local/bin/mirian (deleted)",
+        );
+        assert!(panel_runs_replaced_binary(proc_dir));
+        assert!(!panel_runs_replaced_binary(&proc_dir.join("missing")));
+    }
 
     #[test]
     fn the_bundled_key_is_the_pinned_one() {

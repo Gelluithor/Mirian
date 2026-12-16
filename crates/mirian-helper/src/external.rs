@@ -190,7 +190,7 @@ fn root_id(link: &Path) -> Option<(u64, u64)> {
 }
 
 /// The systemd system service of a process, from `/proc/<pid>/cgroup`.
-fn system_unit(cgroup: &str) -> Option<String> {
+pub(crate) fn system_unit(cgroup: &str) -> Option<String> {
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
     let parts: Vec<&str> = path.trim().split('/').collect();
     // The innermost system service: under a nested systemd (a VM-like

@@ -3,6 +3,7 @@
 	import { api, errorMessage, type MirianUpdate } from '#lib/api.js';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import CommandBlock from '#lib/components/CommandBlock.svelte';
 	import ReauthSheet from '#lib/components/ReauthSheet.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatAgo, formatBytes } from '#lib/format.js';
@@ -26,6 +27,8 @@
 	/** The version the panel is restarting into, while the browser waits. */
 	let awaiting = $state<string | null>(null);
 	let slow = $state(false);
+	/** The old version, when the panel keeps answering in it instead of restarting. */
+	let stale = $state<string | null>(null);
 	let updatedTo = $state<string | null>(null);
 	const reauth = new Reauth();
 
@@ -68,6 +71,7 @@
 		const target = awaiting;
 		if (!target) return;
 		const started = Date.now();
+		let oldSince: number | null = null;
 		const poll = async () => {
 			if (Date.now() - started > 3 * 60_000) slow = true;
 			try {
@@ -75,8 +79,14 @@
 				if (health.version === target) {
 					sessionStorage.setItem(UPDATED_KEY, target);
 					location.reload();
+				} else {
+					// The old panel still answers: after half a minute it is not
+					// restarting on its own (helpers up to 0.3.0 could miss it).
+					oldSince ??= Date.now();
+					if (Date.now() - oldSince > 30_000) stale = health.version;
 				}
 			} catch {
+				oldSince = null;
 				// Still restarting.
 			}
 		};
@@ -153,7 +163,14 @@
 			<p class="callout" role="status" aria-live="polite">
 				{tf('mirianUpdate.restarting', { version: awaiting })}
 			</p>
-			{#if slow}<p class="footnote secondary">{t('mirianUpdate.slow')}</p>{/if}
+			{#if stale}
+				<p class="callout" role="alert">
+					{tf('mirianUpdate.stale', { version: awaiting, old: stale })}
+				</p>
+				<CommandBlock command="sudo systemctl restart mirian" />
+			{:else if slow}
+				<p class="footnote secondary">{t('mirianUpdate.slow')}</p>
+			{/if}
 		{:else if running}
 			<p class="headline">{tf('updates.updating', { version: job?.version ?? '' })}</p>
 			<p class="callout secondary" role="status" aria-live="polite">{stage}</p>

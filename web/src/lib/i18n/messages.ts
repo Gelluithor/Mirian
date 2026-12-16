@@ -638,6 +638,8 @@ export const en = {
 	'mirianUpdate.stage.install': 'Installing…',
 	'mirianUpdate.restarting': 'Mirian {version} is installed. The panel is restarting…',
 	'mirianUpdate.done': 'Mirian was updated to {version}.',
+	'mirianUpdate.stale':
+		'Mirian {version} is installed, but the panel is still running {old}. Restart it on the server to finish the update; this page then reloads by itself.',
 	'mirianUpdate.slow':
 		'The panel has not come back yet. If it stays away, check “systemctl status mirian” on the server.',
 	'error.no_update': 'This is not the newest release. Check for updates again.',
@@ -1542,6 +1544,8 @@ export const cs: Messages = {
 	'mirianUpdate.stage.install': 'Instaluje se…',
 	'mirianUpdate.restarting': 'Mirian {version} je nainstalovaný. Panel se restartuje…',
 	'mirianUpdate.done': 'Mirian je aktualizovaný na verzi {version}.',
+	'mirianUpdate.stale':
+		'Mirian {version} je nainstalovaný, ale panel pořád běží ve verzi {old}. Dokonči aktualizaci restartem panelu na serveru; tahle stránka se pak sama obnoví.',
 	'mirianUpdate.slow':
 		'Panel se zatím nevrátil. Pokud to trvá dlouho, zkontroluj na serveru „systemctl status mirian“.',
 	'error.no_update': 'Tohle není nejnovější vydání. Zkontroluj aktualizace znovu.',
