@@ -192,6 +192,14 @@ conventions. Never run development builds against mainnet; use regtest or signet
 *Mirian* is the Sindarin (Elvish) word for a coin. The project is not affiliated with the
 Tolkien Estate or Middle-earth Enterprises.
 
+## Support
+
+Mirian is free. If it is useful to you, you can support its development with Bitcoin:
+
+```text
+bc1qz9mavyjmezm4ea58qvsqgsz64d0f86x980cx2x
+```
+
 ## License
 
 Copyright © Mirian contributors.
