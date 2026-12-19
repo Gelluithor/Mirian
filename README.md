@@ -13,6 +13,7 @@
   <a href="https://github.com/Gelluithor/Mirian/actions/workflows/ci.yml"><img src="https://github.com/Gelluithor/Mirian/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/Gelluithor/Mirian/releases"><img src="https://img.shields.io/github/v/release/Gelluithor/Mirian?include_prereleases&sort=semver" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="License: AGPL-3.0-or-later"></a>
+  <a href="#support"><img src="https://img.shields.io/badge/support-Bitcoin-f7931a?logo=bitcoin&logoColor=white" alt="Support with Bitcoin"></a>
 </p>
 
 <picture>
@@ -194,7 +195,7 @@ Tolkien Estate or Middle-earth Enterprises.
 
 ## Support
 
-Mirian is free. If it is useful to you, you can support its development with Bitcoin:
+<img src="https://gelluithor.dev/assets/bitcoin.svg" alt="" width="20" height="20" align="top"> Mirian is free. If it is useful to you, you can support its development with Bitcoin:
 
 ```text
 bc1qz9mavyjmezm4ea58qvsqgsz64d0f86x980cx2x
