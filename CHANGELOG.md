@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Release signatures are verified with `pgp` 0.23, which replaces the older
+  `rsa`, `crypto-bigint` and `curve25519-dalek` crates. Their known
+  vulnerabilities (RUSTSEC-2023-0071, RUSTSEC-2026-0387, RUSTSEC-2026-0620) did
+  not affect Mirian, and the exceptions for them are gone.
+
 ## [0.3.1] - 2026-12-17
 
 ### Fixed

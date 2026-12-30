@@ -40,7 +40,7 @@ impl TestSigner {
         let key = params
             .build()
             .expect("key parameters")
-            .generate(rand::thread_rng())
+            .generate(&mut rand::rng())
             .expect("key generation");
         Self {
             name: name.to_owned(),
@@ -62,7 +62,7 @@ impl TestSigner {
     #[must_use]
     pub fn sign(&self, data: &[u8]) -> String {
         DetachedSignature::sign_binary_data(
-            rand::thread_rng(),
+            &mut rand::rng(),
             &self.key.primary_key,
             &Password::empty(),
             HashAlgorithm::Sha256,

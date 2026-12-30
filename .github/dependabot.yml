@@ -3,21 +3,16 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: "chore(deps)"
     groups:
       rust-minor:
         update-types: [minor, patch]
-    ignore:
-      # pgp (0.22) takes its random number generator from rand 0.8 (rand_core
-      # 0.6); a newer rand does not fit it. Drop this once pgp moves on.
-      - dependency-name: rand
-        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /web
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: "chore(deps)"
     groups:
@@ -31,6 +26,6 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: "ci"

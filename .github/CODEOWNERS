@@ -1,1 +1,10 @@
 * @Gelluithor
+
+# Dependency files have no owner, so Dependabot does not ask for a review of
+# each of its pull requests.
+/Cargo.toml
+/Cargo.lock
+/crates/*/Cargo.toml
+/web/package.json
+/web/package-lock.json
+/.github/workflows/
